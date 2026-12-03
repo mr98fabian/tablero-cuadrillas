@@ -64,6 +64,7 @@ Columnas de la plantilla:
 ## En el teléfono y la tablet
 
 - **Teléfono:** organigrama con los supers lado a lado (se panea en horizontal) y cada rama bajando en vertical. Abre en la rama del primer super (o la fijada / la última vista) a escala legible; tocar un super o GF vuela a su rama. Abajo, al alcance del pulgar: **Buscar · Agregar persona · Mover a… · Imprimir póster · Más**. "Todos" o "Ver todo" muestran el proyecto completo.
+- **Vertical / Horizontal:** junto a Árbol/Lista se elige la orientación del árbol (arriba→abajo o izquierda→derecha). Se guarda en el dispositivo y conserva la rama que estabas viendo.
 - **Mover en 3 toques:** persona → Mover a… → destino. Sin nadie elegido, **Mover a…** primero pregunta a quién.
 - **Tablet en vertical:** árbol 60 % y la persona 40 % a la derecha; en horizontal, panel flotante. Se puede arrastrar con el dedo.
 - **Instalar:** Más → *Instalar en este teléfono* (Android/Chrome). En iPhone: Compartir → *Agregar a inicio*. Ya instalada, funciona en modo avión: ver, buscar, mover y agregar.

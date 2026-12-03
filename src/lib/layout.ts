@@ -47,9 +47,10 @@ export function cardSize(p: Person, layers: Layers) {
 
 export function computeLayout(
   t: Tree,
-  opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers; vertical?: boolean },
+  opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers; vertical?: boolean; horizontal?: boolean },
 ): { nodes: LNode[]; edges: LEdge[] } {
   const { collapsed, scopeId, layers } = opts;
+  if (opts.horizontal) return rowLayout(t, opts);
   if (opts.vertical) return laneLayout(t, opts);
   const nodes: LNode[] = [];
   const edges: LEdge[] = [];
@@ -152,5 +153,38 @@ function laneLayout(t: Tree, opts: { collapsed: Set<string>; layers: Layers }) {
   };
   for (const s of kidsOf(t, ROOT)) run(s.id, null, () => []);
   if (kidsOf(t, BENCH).length) run(BENCH, { h: BENCH_H }, () => kidsOf(t, BENCH));
+  return { nodes, edges };
+}
+
+/**
+ * Horizontal (izquierda → derecha): cada nivel es una columna (super, GF, foreman, cuadrilla).
+ * Cada jefe queda alineado arriba con su primer subordinado, así una rama se lee de izquierda
+ * a derecha en una sola franja y bajando se pasa al siguiente super.
+ */
+const COL_W = 280;
+const COL_GAP = 56;
+const ROW_GAP = 10;
+const ROOT_GAP = 36;
+
+function rowLayout(t: Tree, opts: { collapsed: Set<string>; layers: Layers }) {
+  const { collapsed, layers } = opts;
+  const nodes: LNode[] = [];
+  const edges: LEdge[] = [];
+  let lane = 0;
+  const walk = (id: string, p: Person | null, depth: number, parent: string | null, y: number): number => {
+    const s = p ? cardSize(p, layers) : { w: BENCH_W, h: BENCH_H };
+    const x = depth * (COL_W + COL_GAP);
+    nodes.push({ id, x, y, w: s.w, h: s.h, ax: x, ay: y, lane });
+    if (parent) edges.push({ id: `${parent}>${id}`, source: parent, target: id, stack: false });
+    let cy = y;
+    if (!collapsed.has(id)) for (const k of kidsOf(t, id)) cy = walk(k.id, k, Math.min(depth + 1, 3), id, cy);
+    return Math.max(y + s.h + ROW_GAP, cy);
+  };
+  let y = 0;
+  for (const s of kidsOf(t, ROOT)) {
+    y = walk(s.id, s, 0, null, y) + ROOT_GAP;
+    lane++;
+  }
+  if (kidsOf(t, BENCH).length) walk(BENCH, null, 0, null, y);
   return { nodes, edges };
 }

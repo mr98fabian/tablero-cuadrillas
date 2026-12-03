@@ -59,6 +59,7 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
     return (
       <div className={[...cls, 'r-bench'].filter(Boolean).join(' ')}>
         <Handle type="source" position={Position.Bottom} id="s" className="h-stack" />
+        <Handle type="source" position={Position.Right} id="r" />
         <button className="card-main nodrag" onClick={() => select(BENCH)}>
           <span className="avatar"><Icon name="users" /></span>
           <span className="card-text">
@@ -79,6 +80,7 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
       <Handle type="target" position={Position.Left} id="l" />
       <Handle type="source" position={Position.Bottom} id="b" />
       <Handle type="source" position={Position.Bottom} id="s" className="h-stack" />
+      <Handle type="source" position={Position.Right} id="r" />
       {data.canDrag && (
         <span className="drag-handle" title={t('dragHint')}>
           <Icon name="grip" size={18} />
@@ -132,7 +134,7 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
 function tapCard(id: string, role: Person['role']) {
   const s = useStore.getState();
   s.select(id);
-  if ((role === 'super' || role === 'gf') && window.matchMedia(PHONE).matches) s.set({ scopeId: id });
+  if ((role === 'super' || role === 'gf') && (s.orient === 'h' || window.matchMedia(PHONE).matches)) s.set({ scopeId: id });
 }
 
 const nodeTypes = { card: Card };
@@ -149,6 +151,15 @@ function laneCam(ns: CamNode[], id: string | null, width: number, top = 16) {
   const maxX = Math.max(...lane.map((x) => x.ax + x.w));
   const zoom = Math.max(1, Math.min(2, (width * 0.86) / (maxX - minX)));
   return { x: 12 - minX * zoom, y: top - n.ay * zoom, zoom };
+}
+/**
+ * Horizontal: el objetivo arriba a la izquierda a escala real (tarjetas de 64 px o más),
+ * con su rama extendiéndose a la derecha y hacia abajo.
+ */
+function rowCam(ns: CamNode[], id: string | null, box: { width: number; height: number }, top = 16) {
+  const n = (id && ns.find((x) => x.id === id)) || ns[0]!;
+  const zoom = box.width >= 1100 ? 0.9 : 1;
+  return { x: 12 - n.ax * zoom, y: top - n.ay * zoom, zoom };
 }
 /** Teléfono, "Ver todo": todos los supers lado a lado a lo ancho, empezando arriba. */
 function allCam(ns: CamNode[], width: number) {
@@ -202,7 +213,12 @@ function Flow() {
   const [dragging, setDragging] = useState(false);
 
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
-  const lay = useMemo(() => computeLayout(tree, { collapsed, scopeId, layers, vertical: mobile }), [tree, collapsed, scopeId, layers, mobile]);
+  const orient = useStore((s) => s.orient);
+  const horiz = orient === 'h';
+  const lay = useMemo(
+    () => computeLayout(tree, { collapsed, scopeId, layers, vertical: mobile, horizontal: horiz }),
+    [tree, collapsed, scopeId, layers, mobile, horiz],
+  );
   const branch = useMemo(() => (focusId ? branchSet(tree, focusId) : null), [tree, focusId]);
   const buildings = useMemo(() => buildingsOf(people), [people]);
 
@@ -266,15 +282,15 @@ function Flow() {
           id: e.id,
           source: e.source,
           target: e.target,
-          sourceHandle: e.stack ? 's' : 'b',
-          targetHandle: e.stack ? 'l' : 't',
-          type: e.stack ? 'elbow' : 'smoothstep',
+          sourceHandle: horiz ? 'r' : e.stack ? 's' : 'b',
+          targetHandle: horiz ? 'l' : e.stack ? 'l' : 't',
+          type: e.stack && !horiz ? 'elbow' : 'smoothstep',
           focusable: false,
           selectable: false,
           className: branch ? (on ? 'flow' : 'dim') : '',
         };
       }),
-    [lay, branch],
+    [lay, branch, horiz],
   );
 
   const onNodeDrag = useCallback(
@@ -313,36 +329,49 @@ function Flow() {
   layRef.current = lay;
   const scopeRef = useRef(scopeId);
   scopeRef.current = scopeId;
+  // "Ver todo" pedido a propósito (en horizontal, sin rama elegida se abre en el primer super).
+  const wantAll = useRef(false);
   const fit = useCallback(() => {
     const ns = layRef.current.nodes;
     const box = document.querySelector('.tree')?.getBoundingClientRect();
+    const target = scopeRef.current;
+    if (horiz && ns.length && box) {
+      if (!target && wantAll.current) return void rf.fitView({ duration: 500, padding: 0.04, minZoom: 0.04 });
+      return void rf.setViewport(rowCam(ns, target, box), { duration: 500 });
+    }
     if (!mobile || !ns.length || !box) return void rf.fitView({ duration: 500, padding: 0.12, maxZoom: 1 });
     // Teléfono: con rama elegida, vuela a ella legible; sin rama ("Ver todo"), todos los supers a lo ancho.
-    const target = scopeRef.current;
     void rf.setViewport(target ? laneCam(ns, target, box.width) : allCam(ns, box.width), { duration: 500 });
-  }, [rf, mobile]);
+  }, [rf, mobile, horiz]);
   const setScope = useStore((s) => s.setScope);
-  const seeAll = useCallback(() => (mobile && scopeId !== null ? setScope(null) : fit()), [mobile, scopeId, setScope, fit]);
+  const seeAll = useCallback(() => {
+    wantAll.current = true;
+    if ((mobile || horiz) && scopeId !== null) setScope(null);
+    else fit();
+  }, [mobile, horiz, scopeId, setScope, fit]);
   // Encadra de nuevo cuando cambia la rama visible, ya con los nodos nuevos en pantalla.
   const needFit = useRef(true);
   useEffect(() => {
     needFit.current = true;
-  }, [scopeId]);
+    if (scopeId) wantAll.current = false;
+  }, [scopeId, horiz]);
   useEffect(() => {
     if (!needFit.current || !nodes.length) return;
     needFit.current = false;
     setTimeout(fit, 80);
-  }, [nodes, fit, scopeId]);
+  }, [nodes, fit, scopeId, horiz]);
 
   useEffect(() => {
     if (!centerOn) return;
     needFit.current = false; // centrar en la persona gana al encuadre general
     const id = setTimeout(() => {
-      const all = computeLayout(tree, { collapsed, scopeId, layers, vertical: mobile }).nodes;
+      const all = computeLayout(tree, { collapsed, scopeId, layers, vertical: mobile, horizontal: horiz }).nodes;
       const n = all.find((x) => x.id === centerOn.id);
       const box = document.querySelector('.tree')?.getBoundingClientRect();
       if (!n) return;
-      if (mobile && box) {
+      if (horiz && box) {
+        void rf.setViewport(rowCam(all, n.id, box, Math.round(box.height * 0.15)), { duration: 600 });
+      } else if (mobile && box) {
         // Arriba de la pantalla, para que la hoja de la persona no la tape.
         void rf.setViewport(laneCam(all, n.id, box.width, Math.round(box.height * 0.12)), { duration: 600 });
       } else rf.setCenter(n.ax + n.w / 2, n.ay + n.h / 2, { zoom: 1, duration: 600 });
@@ -369,7 +398,7 @@ function Flow() {
         edgesFocusable={false}
         elementsSelectable={false}
         deleteKeyCode={null}
-        minZoom={mobile ? 0.15 : 0.12}
+        minZoom={horiz ? 0.04 : mobile ? 0.15 : 0.12}
         maxZoom={mobile ? 2 : 1.6}
         proOptions={{ hideAttribution: true }}
         onlyRenderVisibleElements={people.length > 150}

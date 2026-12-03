@@ -14,6 +14,7 @@ function Poster({ qr, url }: { qr: string; url: string }) {
   const lang = useStore((s) => s.lang);
   const scopeId = useStore((s) => s.scopeId);
   const draft = useStore((s) => !!s.draft);
+  const orient = useStore((s) => s.orient);
   const { tree } = useModel();
   const now = useMemo(() => new Date().toLocaleString(lang === 'es' ? 'es-US' : 'en-US', { dateStyle: 'full', timeStyle: 'short' }), [lang]);
   const scope = scopeId && scopeId !== BENCH ? tree.byId.get(scopeId) : undefined;
@@ -29,7 +30,7 @@ function Poster({ qr, url }: { qr: string; url: string }) {
   const nm = (p: Person) => (p.vacant ? t('vacant') : p.name);
 
   return (
-    <div className="poster">
+    <div className={'poster' + (orient === 'h' ? ' h' : '')}>
       <div className="poster-head">
         <img src={logo} alt="MMR" />
         <div className="grow">

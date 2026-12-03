@@ -1,5 +1,6 @@
 const es = {
   appTitle: 'Tablero de Cuadrillas',
+  orient: 'Orientación del árbol', orientV: 'Vertical', orientH: 'Horizontal',
   savedShort: 'Guardado', searchShort: 'Buscar', sunMode: 'Modo sol', editData: 'Editar datos', whoMoves: '¿A quién vas a mover?',
   searchSheetHint: 'Escribe un nombre, apodo, foreman, edificio o certificación. Se aceptan errores de dedo.',
   install: 'Instalar en este teléfono', installPc: 'Instalar en esta computadora', installHint: 'Queda como app: abre sin internet y sin barra del navegador.',
@@ -80,6 +81,7 @@ export type TKey = keyof typeof es;
 
 const en: Record<TKey, string> = {
   appTitle: 'Crew Board',
+  orient: 'Tree direction', orientV: 'Vertical', orientH: 'Horizontal',
   savedShort: 'Saved', searchShort: 'Search', sunMode: 'Sun mode', editData: 'Edit details', whoMoves: 'Who are you moving?',
   searchSheetHint: 'Type a name, nickname, foreman, building or certification. Typos are OK.',
   install: 'Install on this phone', installPc: 'Install on this computer', installHint: 'It becomes an app: opens without internet and without the browser bar.',

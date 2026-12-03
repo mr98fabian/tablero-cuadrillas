@@ -46,6 +46,8 @@ interface Settings {
   isSample: boolean;
   checklist: { moved: boolean; added: boolean; printed: boolean; hidden: boolean };
   view: 'tree' | 'list';
+  /** Orientación del árbol: v = arriba→abajo, h = izquierda→derecha. */
+  orient: 'v' | 'h';
   /** Teléfono: última rama vista, para reabrir ahí (siempre a escala legible). */
   branch?: string | null;
 }
@@ -127,6 +129,7 @@ export const useStore = create<State>((set, get) => {
     isSample: false,
     checklist: { moved: false, added: false, printed: false, hidden: false },
     view: 'tree',
+    orient: 'v',
 
     t,
     set: (patch) => set(patch),
@@ -186,6 +189,7 @@ export const useStore = create<State>((set, get) => {
         selectedId: id,
         focusId: id,
         view: 'tree',
+    orient: 'v',
         centerOn: { id, n: Date.now() },
       });
     },
@@ -348,7 +352,7 @@ useStore.subscribe((s, prev) => {
   const dataChanged = s.people !== prev.people || s.draft !== prev.draft;
   const settingsChanged =
     s.lang !== prev.lang || s.theme !== prev.theme || s.layers !== prev.layers || s.pinnedId !== prev.pinnedId || s.recents !== prev.recents ||
-    s.freq !== prev.freq || s.isSample !== prev.isSample || s.checklist !== prev.checklist || s.view !== prev.view || s.scopeId !== prev.scopeId || !prev.ready;
+    s.freq !== prev.freq || s.isSample !== prev.isSample || s.checklist !== prev.checklist || s.view !== prev.view || s.orient !== prev.orient || s.scopeId !== prev.scopeId || !prev.ready;
   if (!dataChanged && !settingsChanged) return;
   if (dataChanged && s.saveState !== 'saving') useStore.setState({ saveState: 'saving' });
   clearTimeout(timer);
@@ -360,7 +364,7 @@ useStore.subscribe((s, prev) => {
         repo.saveDraft(x.draft),
         repo.saveSettings({
           lang: x.lang, theme: x.theme, layers: x.layers, pinnedId: x.pinnedId, recents: x.recents, freq: x.freq,
-          isSample: x.isSample, checklist: x.checklist, view: x.view, branch: isMobile() ? x.scopeId : x.branch,
+          isSample: x.isSample, checklist: x.checklist, view: x.view, orient: x.orient, branch: isMobile() ? x.scopeId : x.branch,
         }),
       ]);
     } catch {

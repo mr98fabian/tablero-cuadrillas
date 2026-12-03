@@ -178,6 +178,7 @@ export function Toolbar() {
   const focusId = useStore((s) => s.focusId);
   const pinnedId = useStore((s) => s.pinnedId);
   const view = useStore((s) => s.view);
+  const orient = useStore((s) => s.orient);
   const draft = useStore((s) => s.draft);
   const setScope = useStore((s) => s.setScope);
   const set = useStore((s) => s.set);
@@ -207,6 +208,16 @@ export function Toolbar() {
         </div>
         <SunSwitch />
         <LangButton />
+        {view === 'tree' && (
+          <div className="seg orient" role="group" aria-label={t('orient')}>
+            <button className={orient === 'v' ? 'on' : ''} aria-pressed={orient === 'v'} onClick={() => set({ orient: 'v' })}>
+              <Icon name="arrowDown" size={18} /> {t('orientV')}
+            </button>
+            <button className={orient === 'h' ? 'on' : ''} aria-pressed={orient === 'h'} onClick={() => set({ orient: 'h' })}>
+              <Icon name="move" size={18} /> {t('orientH')}
+            </button>
+          </div>
+        )}
       </div>
       <nav className="crumbs" aria-label={t('youAreHere')}>
         <button className={'crumb' + (scopeId === null ? ' cur' : '')} aria-current={scopeId === null ? 'page' : undefined} onClick={() => setScope(null)}>
