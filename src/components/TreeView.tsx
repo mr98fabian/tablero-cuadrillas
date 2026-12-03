@@ -8,7 +8,7 @@ import type { Tally } from '../lib/alerts';
 import { branchSet, descendants, headcount, initials, kidsOf, ratio, resolveTarget, parentKey } from '../lib/counts';
 import { computeLayout } from '../lib/layout';
 import { BENCH, isCrew, type Layers, type Person } from '../lib/types';
-import { useStore, useT } from '../store';
+import { PHONE, useStore, useT } from '../store';
 import { AlertTally, BuildingDot, CertSummary, SpanBadge } from './Badges';
 import { buildingColor, buildingsOf, useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
@@ -85,7 +85,7 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
           <span className="sr">{t('dragHint')}</span>
         </span>
       )}
-      <button className="card-main nodrag" onClick={() => select(id)}>
+      <button className="card-main nodrag" onClick={() => tapCard(id, p.role)}>
         <span className="avatar">{p.vacant ? '+' : initials(p.name)}</span>
         <span className="card-text">
           <span className="name">
@@ -128,14 +128,34 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
   );
 });
 
+/** Tocar a alguien lo abre; en el teléfono, tocar un super o GF además vuela la cámara a su rama. */
+function tapCard(id: string, role: Person['role']) {
+  const s = useStore.getState();
+  s.select(id);
+  if ((role === 'super' || role === 'gf') && window.matchMedia(PHONE).matches) s.set({ scopeId: id });
+}
+
 const nodeTypes = { card: Card };
 
-/** Teléfono: la columna llena el ancho a escala legible (tarjetas de 60 px o más). */
-function phoneView(ns: { ax: number; w: number }[], width: number) {
-  const minX = Math.min(...ns.map((n) => n.ax));
-  const maxX = Math.max(...ns.map((n) => n.ax + n.w));
-  const zoom = Math.max(0.9, Math.min(1.2, (width - 24) / (maxX - minX)));
-  return { zoom, x: Math.max(12, (width - (maxX - minX) * zoom) / 2) - minX * zoom };
+type CamNode = { id: string; ax: number; ay: number; w: number; lane?: number };
+/**
+ * Teléfono: el carril del objetivo ocupa ~86 % del ancho (se asoma el siguiente super),
+ * a escala legible; el objetivo queda arriba, a `top` px del borde.
+ */
+function laneCam(ns: CamNode[], id: string | null, width: number, top = 16) {
+  const n = (id && ns.find((x) => x.id === id)) || ns[0]!;
+  const lane = ns.filter((x) => x.lane === n.lane);
+  const minX = Math.min(...lane.map((x) => x.ax));
+  const maxX = Math.max(...lane.map((x) => x.ax + x.w));
+  const zoom = Math.max(1, Math.min(2, (width * 0.86) / (maxX - minX)));
+  return { x: 12 - minX * zoom, y: top - n.ay * zoom, zoom };
+}
+/** Teléfono, "Ver todo": todos los supers lado a lado a lo ancho, empezando arriba. */
+function allCam(ns: CamNode[], width: number) {
+  const minX = Math.min(...ns.map((x) => x.ax));
+  const maxX = Math.max(...ns.map((x) => x.ax + x.w));
+  const zoom = Math.max(0.15, (width - 24) / (maxX - minX));
+  return { x: 12 - minX * zoom, y: 16 - Math.min(...ns.map((x) => x.ay)) * zoom, zoom };
 }
 
 /** Codo simple: baja desde el foreman y entra por la izquierda de la tarjeta. */
@@ -291,13 +311,15 @@ function Flow() {
 
   const layRef = useRef(lay);
   layRef.current = lay;
+  const scopeRef = useRef(scopeId);
+  scopeRef.current = scopeId;
   const fit = useCallback(() => {
     const ns = layRef.current.nodes;
     const box = document.querySelector('.tree')?.getBoundingClientRect();
     if (!mobile || !ns.length || !box) return void rf.fitView({ duration: 500, padding: 0.12, maxZoom: 1 });
-    // Móvil: la rama llena el ancho y se lee; hacia abajo se desliza con el dedo.
-    const v = phoneView(ns, box.width);
-    void rf.setViewport({ x: v.x, y: 16 - Math.min(...ns.map((n) => n.ay)) * v.zoom, zoom: v.zoom }, { duration: 500 });
+    // Teléfono: con rama elegida, vuela a ella legible; sin rama ("Ver todo"), todos los supers a lo ancho.
+    const target = scopeRef.current;
+    void rf.setViewport(target ? laneCam(ns, target, box.width) : allCam(ns, box.width), { duration: 500 });
   }, [rf, mobile]);
   const setScope = useStore((s) => s.setScope);
   const seeAll = useCallback(() => (mobile && scopeId !== null ? setScope(null) : fit()), [mobile, scopeId, setScope, fit]);
@@ -310,7 +332,7 @@ function Flow() {
     if (!needFit.current || !nodes.length) return;
     needFit.current = false;
     setTimeout(fit, 80);
-  }, [nodes, fit]);
+  }, [nodes, fit, scopeId]);
 
   useEffect(() => {
     if (!centerOn) return;
@@ -322,8 +344,7 @@ function Flow() {
       if (!n) return;
       if (mobile && box) {
         // Arriba de la pantalla, para que la hoja de la persona no la tape.
-        const v = phoneView(all, box.width);
-        void rf.setViewport({ x: v.x, y: 24 - n.ay * v.zoom, zoom: v.zoom }, { duration: 600 });
+        void rf.setViewport(laneCam(all, n.id, box.width, Math.round(box.height * 0.12)), { duration: 600 });
       } else rf.setCenter(n.ax + n.w / 2, n.ay + n.h / 2, { zoom: 1, duration: 600 });
     }, 80);
     return () => clearTimeout(id);
@@ -348,8 +369,8 @@ function Flow() {
         edgesFocusable={false}
         elementsSelectable={false}
         deleteKeyCode={null}
-        minZoom={0.12}
-        maxZoom={1.6}
+        minZoom={mobile ? 0.15 : 0.12}
+        maxZoom={mobile ? 2 : 1.6}
         proOptions={{ hideAttribution: true }}
         onlyRenderVisibleElements={people.length > 150}
       >

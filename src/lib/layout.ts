@@ -10,6 +10,8 @@ export interface LNode {
   w: number;
   h: number;
   parent?: string;
+  /** Teléfono: carril (un super por carril) al que pertenece. */
+  lane?: number;
   /** Posición absoluta en el lienzo. */
   ax: number;
   ay: number;
@@ -48,7 +50,7 @@ export function computeLayout(
   opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers; vertical?: boolean },
 ): { nodes: LNode[]; edges: LEdge[] } {
   const { collapsed, scopeId, layers } = opts;
-  if (opts.vertical) return columnLayout(t, opts);
+  if (opts.vertical) return laneLayout(t, opts);
   const nodes: LNode[] = [];
   const edges: LEdge[] = [];
   const g = new dagre.graphlib.Graph();
@@ -113,34 +115,42 @@ export function computeLayout(
   return { nodes, edges };
 }
 
-/** Teléfono: todo en una columna con sangría por nivel, para leer a escala real y bajar con el dedo. */
-function columnLayout(t: Tree, opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers }) {
-  const { collapsed, scopeId, layers } = opts;
+/**
+ * Teléfono: un carril por super, lado a lado (se panea en horizontal entre supers).
+ * Dentro de cada carril la rama baja en vertical: super → GF → foremen → cuadrilla,
+ * con líneas de árbol en escalón. Las tarjetas angostan un poco por nivel para que el
+ * carril mida siempre lo mismo y quepa a lo ancho de la pantalla a escala legible.
+ */
+export const LANE_W = 300;
+export const LANE_GAP = 28;
+const STEP = 20;
+const LANE_GAP_Y = 12;
+
+function laneLayout(t: Tree, opts: { collapsed: Set<string>; layers: Layers }) {
+  const { collapsed, layers } = opts;
   const nodes: LNode[] = [];
   const edges: LEdge[] = [];
-  let y = 0;
-  const place = (p: Person, depth: number, parent: string | null) => {
-    const s = cardSize(p, layers);
-    nodes.push({ id: p.id, x: INDENT * depth, y, w: s.w, h: s.h, ax: INDENT * depth, ay: y });
-    if (parent) edges.push({ id: `${parent}>${p.id}`, source: parent, target: p.id, stack: true });
-    y += s.h + GAP;
-    if (!collapsed.has(p.id)) for (const k of kidsOf(t, p.id)) place(k, depth + 1, p.id);
+  let lane = 0;
+  const run = (rootId: string, root: { h: number } | null, kids: () => Person[]) => {
+    const x0 = lane * (LANE_W + LANE_GAP);
+    let y = 0;
+    const put = (id: string, depth: number, h: number, parent: string | null) => {
+      const x = x0 + STEP * depth;
+      nodes.push({ id, x, y, w: LANE_W - STEP * depth, h, ax: x, ay: y, lane });
+      if (parent) edges.push({ id: `${parent}>${id}`, source: parent, target: id, stack: true });
+      y += h + LANE_GAP_Y;
+    };
+    const walk = (p: Person, depth: number, parent: string | null) => {
+      put(p.id, depth, cardSize(p, layers).h, parent);
+      if (!collapsed.has(p.id)) for (const k of kidsOf(t, p.id)) walk(k, Math.min(depth + 1, 3), p.id);
+    };
+    if (root) {
+      put(rootId, 0, root.h, null);
+      if (!collapsed.has(rootId)) for (const k of kids()) walk(k, 1, rootId);
+    } else walk(t.byId.get(rootId)!, 0, null);
+    lane++;
   };
-  let showBench = scopeId === null || scopeId === BENCH;
-  if (scopeId && scopeId !== BENCH) {
-    const p = t.byId.get(scopeId);
-    if (p && !isCrew(p.role)) place(p, 0, null);
-    else showBench = !p;
-  } else if (scopeId === null) {
-    for (const s of kidsOf(t, ROOT)) {
-      place(s, 0, null);
-      y += 20;
-    }
-  }
-  if (showBench) {
-    nodes.push({ id: BENCH, x: 0, y, w: BENCH_W, h: BENCH_H, ax: 0, ay: y });
-    y += BENCH_H + GAP;
-    if (!collapsed.has(BENCH)) for (const k of kidsOf(t, BENCH)) place(k, 1, BENCH);
-  }
+  for (const s of kidsOf(t, ROOT)) run(s.id, null, () => []);
+  if (kidsOf(t, BENCH).length) run(BENCH, { h: BENCH_H }, () => kidsOf(t, BENCH));
   return { nodes, edges };
 }

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { makeSampleData } from './data/sampleData';
 import { missingRequired } from './lib/alerts';
-import { buildTree, gfScopeOf, headcount, lastName, parentKey, pathTo } from './lib/counts';
+import { buildTree, headcount, lastName, parentKey, pathTo } from './lib/counts';
 import { tr, type Lang, type TKey } from './lib/i18n';
 import * as repo from './lib/repository';
 import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
@@ -46,6 +46,8 @@ interface Settings {
   isSample: boolean;
   checklist: { moved: boolean; added: boolean; printed: boolean; hidden: boolean };
   view: 'tree' | 'list';
+  /** Teléfono: última rama vista, para reabrir ahí (siempre a escala legible). */
+  branch?: string | null;
 }
 
 interface State extends Settings {
@@ -145,10 +147,11 @@ export const useStore = create<State>((set, get) => {
       const want = params.get('rama');
       let scopeId: string | null = want && (want === BENCH || tree.byId.has(want)) ? want : null;
       const pinned = settings?.pinnedId && tree.byId.has(settings.pinnedId) ? settings.pinnedId : null;
-      // Teléfono: abre en una rama de GF legible, nunca en el proyecto completo.
+      // Teléfono: abre en una rama (la última vista, la fijada o la del primer super), nunca en "Todos" encogido.
       if (!scopeId && isMobile()) {
-        const start = pinned ?? list.find((p) => p.role === 'gf' && !p.vacant && tree.kids.get(p.id)?.length)?.id;
-        scopeId = start ? gfScopeOf(tree, start) : null;
+        const last = settings?.branch && (settings.branch === BENCH || tree.byId.has(settings.branch)) ? settings.branch : null;
+        const pinTop = pinned ? (pathTo(tree, pinned)[0]?.id ?? pinned) : null;
+        scopeId = last ?? pinTop ?? tree.kids.get(ROOT)?.[0]?.id ?? null;
       }
       set({
         ...settings,
@@ -174,7 +177,8 @@ export const useStore = create<State>((set, get) => {
       let scopeId = s.scopeId;
       if (scopeId !== null) {
         const visible = scopeId === BENCH ? parentKey(tree.byId, path[0] ?? p) === BENCH : path.some((a) => a.id === scopeId) || id === scopeId;
-        if (!visible) scopeId = isMobile() ? gfScopeOf(tree, id) : null;
+        // En el teléfono se ven todas las ramas en carriles: no hace falta cambiar de rama, la cámara va a la persona.
+        if (!visible && !isMobile()) scopeId = null;
       }
       set({
         collapsed: s.collapsed.filter((c) => !open.has(c) && c !== BENCH),
@@ -272,7 +276,7 @@ export const useStore = create<State>((set, get) => {
         sheet: null,
         selectedId: null,
         focusId: null,
-        scopeId: null,
+        scopeId: isMobile() ? (buildTree(list).kids.get(ROOT)?.[0]?.id ?? null) : null,
         collapsed: [],
       });
     },
@@ -344,7 +348,7 @@ useStore.subscribe((s, prev) => {
   const dataChanged = s.people !== prev.people || s.draft !== prev.draft;
   const settingsChanged =
     s.lang !== prev.lang || s.theme !== prev.theme || s.layers !== prev.layers || s.pinnedId !== prev.pinnedId || s.recents !== prev.recents ||
-    s.freq !== prev.freq || s.isSample !== prev.isSample || s.checklist !== prev.checklist || s.view !== prev.view || !prev.ready;
+    s.freq !== prev.freq || s.isSample !== prev.isSample || s.checklist !== prev.checklist || s.view !== prev.view || s.scopeId !== prev.scopeId || !prev.ready;
   if (!dataChanged && !settingsChanged) return;
   if (dataChanged && s.saveState !== 'saving') useStore.setState({ saveState: 'saving' });
   clearTimeout(timer);
@@ -356,7 +360,7 @@ useStore.subscribe((s, prev) => {
         repo.saveDraft(x.draft),
         repo.saveSettings({
           lang: x.lang, theme: x.theme, layers: x.layers, pinnedId: x.pinnedId, recents: x.recents, freq: x.freq,
-          isSample: x.isSample, checklist: x.checklist, view: x.view,
+          isSample: x.isSample, checklist: x.checklist, view: x.view, branch: isMobile() ? x.scopeId : x.branch,
         }),
       ]);
     } catch {
