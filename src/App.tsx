@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { AddSheet } from './components/AddSheet';
-import { Actions, DraftBanner, Header, Toolbar } from './components/Chrome';
+import { BottomBar, DraftBanner, Header, Toolbar, UndoFab } from './components/Chrome';
+import { useIsMobile } from './components/hooks';
+import { SearchSheet } from './components/SearchBox';
 import { DraftSheet } from './components/DraftSheet';
 import { ConfirmDialog, ToastHost } from './components/Feedback';
 import { ImportSheet } from './components/ImportSheet';
@@ -23,6 +25,7 @@ export default function App() {
   const sheet = useStore((s) => s.sheet);
   const empty = useStore((s) => (s.draft ?? s.people).length === 0);
   const selectedId = useStore((s) => s.selectedId);
+  const mobile = useIsMobile();
 
   useEffect(() => void init(), [init]);
   useEffect(() => {
@@ -55,18 +58,21 @@ export default function App() {
       <Header />
       <DraftBanner />
       <Toolbar />
+      {mobile && !empty && <Onboarding compact />}
       <main className={'stage' + (selectedId && selectedId !== BENCH ? ' with-panel' : '')}>
         {empty ? <EmptyState /> : view === 'tree' ? <TreeView /> : <ListView />}
-        {!empty && <Onboarding />}
+        {!mobile && !empty && <Onboarding />}
         <PersonPanel />
       </main>
-      <Actions bar />
+      {mobile && <BottomBar />}
+      {mobile && <UndoFab />}
       {sheet?.type === 'move' && <MoveSheet id={sheet.id} />}
       {sheet?.type === 'add' && <AddSheet parentId={sheet.parentId} />}
       {sheet?.type === 'import' && <ImportSheet />}
       {sheet?.type === 'poster' && <PosterSheet />}
       {sheet?.type === 'more' && <MoreSheet />}
       {sheet?.type === 'draft' && <DraftSheet />}
+      {sheet?.type === 'search' && <SearchSheet forMove={sheet.forMove} />}
       <ToastHost />
       <ConfirmDialog />
     </div>

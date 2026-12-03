@@ -118,7 +118,7 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
         {data.layers.certs && !p.vacant && <div className="card-row"><CertSummary p={p} /></div>}
       </div>
       {!crew && (
-        <button className="collapse nodrag" disabled={!data.hasKids} onClick={() => toggle(id)}>
+        <button className="collapse nodrag" disabled={!data.hasKids} aria-expanded={data.hasKids ? !data.collapsed : undefined} onClick={() => toggle(id)}>
           <Icon name={data.collapsed ? 'right' : 'down'} size={18} />
           {!data.hasKids ? t('noOneBelow') : data.collapsed ? t('showN', { n: data.count }) : t('hideN', { n: data.count })}
         </button>
@@ -129,6 +129,14 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
 });
 
 const nodeTypes = { card: Card };
+
+/** Teléfono: la columna llena el ancho a escala legible (tarjetas de 60 px o más). */
+function phoneView(ns: { ax: number; w: number }[], width: number) {
+  const minX = Math.min(...ns.map((n) => n.ax));
+  const maxX = Math.max(...ns.map((n) => n.ax + n.w));
+  const zoom = Math.max(0.9, Math.min(1.2, (width - 24) / (maxX - minX)));
+  return { zoom, x: Math.max(12, (width - (maxX - minX) * zoom) / 2) - minX * zoom };
+}
 
 /** Codo simple: baja desde el foreman y entra por la izquierda de la tarjeta. */
 function ElbowEdge({ sourceX, sourceY, targetX, targetY }: EdgeProps) {
@@ -172,10 +180,9 @@ function Flow() {
   const rf = useReactFlow();
   const [drag, setDrag] = useState<{ id: string; target: string | null; hit: string | null } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const coarse = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
 
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
-  const lay = useMemo(() => computeLayout(tree, { collapsed, scopeId, layers }), [tree, collapsed, scopeId, layers]);
+  const lay = useMemo(() => computeLayout(tree, { collapsed, scopeId, layers, vertical: mobile }), [tree, collapsed, scopeId, layers, mobile]);
   const branch = useMemo(() => (focusId ? branchSet(tree, focusId) : null), [tree, focusId]);
   const buildings = useMemo(() => buildingsOf(people), [people]);
 
@@ -191,7 +198,7 @@ function Flow() {
           parentId: n.parent,
           width: n.w,
           height: n.h,
-          draggable: !coarse && !!p && p.role !== 'super',
+          draggable: !mobile && !!p && p.role !== 'super',
           dragHandle: '.drag-handle',
           selectable: false,
           zIndex: p && isCrew(p.role) ? 2 : 1,
@@ -212,11 +219,11 @@ function Flow() {
             hasKids: kidsOf(tree, n.id).length > 0,
             selected: selectedId === n.id,
             pinned: pinnedId === n.id,
-            canDrag: !coarse && !!p && p.role !== 'super',
+            canDrag: !mobile && !!p && p.role !== 'super',
           },
         };
       }),
-    [lay, tree, roll, layers, buildings, branch, collapsed, selectedId, pinnedId, coarse],
+    [lay, tree, roll, layers, buildings, branch, collapsed, selectedId, pinnedId, mobile],
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState<CardNode>([]);
@@ -289,12 +296,11 @@ function Flow() {
     const box = document.querySelector('.tree')?.getBoundingClientRect();
     if (!mobile || !ns.length || !box) return void rf.fitView({ duration: 500, padding: 0.12, maxZoom: 1 });
     // Móvil: la rama llena el ancho y se lee; hacia abajo se desliza con el dedo.
-    const minX = Math.min(...ns.map((n) => n.ax));
-    const maxX = Math.max(...ns.map((n) => n.ax + n.w));
-    const minY = Math.min(...ns.map((n) => n.ay));
-    const zoom = Math.max(0.45, Math.min(1.15, (box.width - 24) / (maxX - minX)));
-    void rf.setViewport({ x: (box.width - (maxX - minX) * zoom) / 2 - minX * zoom, y: 64 - minY * zoom, zoom }, { duration: 500 });
+    const v = phoneView(ns, box.width);
+    void rf.setViewport({ x: v.x, y: 16 - Math.min(...ns.map((n) => n.ay)) * v.zoom, zoom: v.zoom }, { duration: 500 });
   }, [rf, mobile]);
+  const setScope = useStore((s) => s.setScope);
+  const seeAll = useCallback(() => (mobile && scopeId !== null ? setScope(null) : fit()), [mobile, scopeId, setScope, fit]);
   // Encadra de nuevo cuando cambia la rama visible, ya con los nodos nuevos en pantalla.
   const needFit = useRef(true);
   useEffect(() => {
@@ -308,9 +314,17 @@ function Flow() {
 
   useEffect(() => {
     if (!centerOn) return;
+    needFit.current = false; // centrar en la persona gana al encuadre general
     const id = setTimeout(() => {
-      const n = computeLayout(tree, { collapsed, scopeId, layers }).nodes.find((x) => x.id === centerOn.id);
-      if (n) rf.setCenter(n.ax + n.w / 2, n.ay + n.h / 2, { zoom: 1, duration: 600 });
+      const all = computeLayout(tree, { collapsed, scopeId, layers, vertical: mobile }).nodes;
+      const n = all.find((x) => x.id === centerOn.id);
+      const box = document.querySelector('.tree')?.getBoundingClientRect();
+      if (!n) return;
+      if (mobile && box) {
+        // Arriba de la pantalla, para que la hoja de la persona no la tape.
+        const v = phoneView(all, box.width);
+        void rf.setViewport({ x: v.x, y: 24 - n.ay * v.zoom, zoom: v.zoom }, { duration: 600 });
+      } else rf.setCenter(n.ax + n.w / 2, n.ay + n.h / 2, { zoom: 1, duration: 600 });
     }, 80);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -355,7 +369,7 @@ function Flow() {
       <div className="zoom-ctl">
         <button className="btn" onClick={() => rf.zoomIn({ duration: 200 })}><Icon name="zoomIn" /> {t('zoomIn')}</button>
         <button className="btn" onClick={() => rf.zoomOut({ duration: 200 })}><Icon name="zoomOut" /> {t('zoomOut')}</button>
-        <button className="btn" onClick={fit}><Icon name="fit" /> {t('fitAll')}</button>
+        <button className="btn" onClick={seeAll}><Icon name="fit" /> {t('fitAll')}</button>
       </div>
       {drag && (
         <div className="drag-hint" role="status">

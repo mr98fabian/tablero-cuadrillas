@@ -120,3 +120,12 @@ export const lastName = (name: string) => {
   const parts = name.trim().split(/\s+/);
   return parts.length > 1 ? parts[parts.length - 1]! : name;
 };
+
+/** La rama de GF donde vive alguien (o Sin asignar). Es la rama que se abre en el teléfono. */
+export function gfScopeOf(t: Tree, id: string): string | null {
+  const p = t.byId.get(id);
+  if (!p) return null;
+  if (inBench(t, p) && p.role !== 'super') return BENCH;
+  const chain = [...pathTo(t, id), p];
+  return chain.find((x) => x.role === 'gf')?.id ?? chain[0]?.id ?? null;
+}

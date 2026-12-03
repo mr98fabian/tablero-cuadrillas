@@ -72,30 +72,23 @@ export function DraftSheet() {
         <div><b className="num">+{diff.added} / −{diff.resolved}</b><span>{t('alertsNewResolved')}</span></div>
       </div>
       {diff.rows.length ? (
-        <div className="table-wrap">
-          <table className="tbl">
-            <thead>
-              <tr><th>{t('role_foreman')}</th><th>{t('before')}</th><th>{t('after')}</th><th>{t('span')}</th><th>{t('alerts')}</th></tr>
-            </thead>
-            <tbody>
-              {diff.rows.map((r) => (
-                <tr key={r.id}>
-                  <th scope="row">{r.name}</th>
-                  <td className="num">{r.before}</td>
-                  <td className="num"><b>{r.after}</b> ({r.after - r.before >= 0 ? '+' : '−'}{Math.abs(r.after - r.before)})</td>
-                  <td><SpanBadge n={r.after} /></td>
-                  <td>
-                    <span className="row-gap">
-                      {r.added > 0 && <St level="warn">{t('nNew', { n: r.added })}</St>}
-                      {r.resolved > 0 && <St level="ok">{t('nResolved', { n: r.resolved })}</St>}
-                      {!r.added && !r.resolved && '—'}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="diff-grid">
+          {diff.rows.map((r) => (
+            <li key={r.id} className="diff-card">
+              <b className="name">{r.name}</b>
+              <div className="ba" aria-label={t('beforeAfter')}>
+                <div><span>{t('before')}</span><b className="num">{r.before}</b></div>
+                <div><span>{t('after')}</span><b className="num">{r.after}</b><em className="num">({r.after - r.before >= 0 ? '+' : '−'}{Math.abs(r.after - r.before)})</em></div>
+              </div>
+              <SpanBadge n={r.after} />
+              <span className="row-gap">
+                {r.added > 0 && <St level="warn">{t('nNew', { n: r.added })}</St>}
+                {r.resolved > 0 && <St level="ok">{t('nResolved', { n: r.resolved })}</St>}
+                {!r.added && !r.resolved && <St level="ok">{t('noAlerts')}</St>}
+              </span>
+            </li>
+          ))}
+        </ul>
       ) : (
         <p className="empty-note"><b>{t('draftEmpty')}</b><span>{t('draftEmptyHint')}</span></p>
       )}

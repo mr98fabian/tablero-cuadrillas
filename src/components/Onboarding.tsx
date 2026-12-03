@@ -1,15 +1,17 @@
 import { makeSampleData } from '../data/sampleData';
+import { useInstall } from '../lib/install';
 import { useStore, useT } from '../store';
 import { Icon } from './Icon';
 
 /** Primer uso: aviso de datos de ejemplo + 3 pasos que se marcan solos. Sin tour. */
-export function Onboarding() {
+export function Onboarding({ compact }: { compact?: boolean }) {
   const t = useT();
   const isSample = useStore((s) => s.isSample);
   const c = useStore((s) => s.checklist);
   const n = useStore((s) => s.people.length);
   const set = useStore((s) => s.set);
   const replaceAll = useStore((s) => s.replaceAll);
+  const inst = useInstall();
   const done = c.moved && c.added && c.printed;
   if (c.hidden || !n || (done && !isSample)) return null;
   const steps: [boolean, string][] = [
@@ -18,13 +20,13 @@ export function Onboarding() {
     [c.printed, t('step3')],
   ];
   return (
-    <aside className="onboard" aria-label={t('firstSteps')}>
+    <aside className={'onboard' + (compact ? ' compact' : '')} aria-label={t('firstSteps')}>
       {isSample && (
         <p>
           <b>{t('sampleNote')}</b> {t('sampleNote2')}
         </p>
       )}
-      {!done && (
+      {!done && !compact && (
         <ol>
           {steps.map(([ok, text], i) => (
             <li key={i} className={ok ? 'done' : ''}>
@@ -34,6 +36,11 @@ export function Onboarding() {
         </ol>
       )}
       <div className="row-gap">
+        {inst.can && (
+          <button className="btn primary" onClick={inst.install}>
+            <Icon name="download" /> {t('install')}
+          </button>
+        )}
         {isSample && (
           <button className="btn" onClick={() => replaceAll([], t('sampleCleared'))}>
             <Icon name="trash" /> {t('clearSample')}

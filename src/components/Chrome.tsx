@@ -6,37 +6,34 @@ import { useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
 import { SearchBox } from './SearchBox';
 
-function SaveState() {
+/** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. */
+export function SaveState() {
   const t = useT();
   const mobile = useIsMobile();
   const state = useStore((s) => s.saveState);
+  const full = state === 'saving' ? t('saving') : mobile ? t('savedPhone') : t('savedPc');
   return (
-    <span className="save-state" role="status">
+    <span className="save-state" role="status" title={full}>
       <Icon name={state === 'saved' ? 'ok' : 'clock'} size={18} />
-      {state === 'saving' ? t('saving') : mobile ? t('savedPhone') : t('savedPc')}
+      <span aria-hidden="true">{state === 'saving' ? t('saving') : t('savedShort')}</span>
+      <span className="sr">{full}</span>
     </span>
   );
 }
 
-/** Las 4 acciones de siempre + Más. Arriba en PC, barra fija abajo en móvil. */
-export function Actions({ bar }: { bar?: boolean }) {
+/** PC/tablet: acciones arriba. */
+export function Actions() {
   const t = useT();
   const set = useStore((s) => s.set);
   const undo = useStore((s) => s.undo);
   const canUndo = useStore((s) => s.undoStack.length > 0);
-  const view = useStore((s) => s.view);
   return (
-    <nav className={bar ? 'bottom-bar' : 'actions'} aria-label={t('actions')}>
-      {bar && (
-        <button className="btn" onClick={() => set({ view: view === 'tree' ? 'list' : 'tree' })}>
-          <Icon name={view === 'tree' ? 'list' : 'tree'} /> {view === 'tree' ? t('viewList') : t('viewTree')}
-        </button>
-      )}
+    <nav className="actions" aria-label={t('actions')}>
       <button className="btn primary" onClick={() => set({ sheet: { type: 'add' } })}>
-        <Icon name="plus" /> {bar ? t('addShort') : t('addPerson')}
+        <Icon name="plus" /> {t('addPerson')}
       </button>
       <button className="btn" onClick={() => set({ sheet: { type: 'poster' } })}>
-        <Icon name="print" /> {bar ? t('printShort') : t('printPoster')}
+        <Icon name="print" /> {t('printPoster')}
       </button>
       <button className="btn" onClick={undo} disabled={!canUndo}>
         <Icon name="undo" /> {t('undo')}
@@ -48,8 +45,54 @@ export function Actions({ bar }: { bar?: boolean }) {
   );
 }
 
+/** Teléfono: las 4 tareas de siempre en la zona del pulgar, más "Más". */
+export function BottomBar() {
+  const t = useT();
+  const set = useStore((s) => s.set);
+  const { tree } = useModel();
+  const selectedId = useStore((s) => s.selectedId);
+  const sel = selectedId && selectedId !== BENCH ? tree.byId.get(selectedId) : undefined;
+  const move = () => set({ sheet: sel && sel.role !== 'super' ? { type: 'move', id: sel.id } : { type: 'search', forMove: true } });
+  return (
+    <nav className="bottom-bar" aria-label={t('actions')}>
+      <button className="btn" onClick={() => set({ sheet: { type: 'search' } })}>
+        <Icon name="search" /> {t('searchShort')}
+      </button>
+      <button className="btn primary" onClick={() => set({ sheet: { type: 'add' } })}>
+        <Icon name="plus" /> {t('addPerson')}
+      </button>
+      <button className="btn" onClick={move}>
+        <Icon name="move" /> {t('moveTo')}
+      </button>
+      <button className="btn" onClick={() => set({ sheet: { type: 'poster' } })}>
+        <Icon name="print" /> {t('printPoster')}
+      </button>
+      <button className="btn" onClick={() => set({ sheet: { type: 'more' } })}>
+        <Icon name="more" /> {t('more')}
+      </button>
+    </nav>
+  );
+}
+
+/** Teléfono: Deshacer siempre a mano, flotando sobre la barra. */
+export function UndoFab() {
+  const t = useT();
+  const undo = useStore((s) => s.undo);
+  const canUndo = useStore((s) => s.undoStack.length > 0);
+  const toast = useStore((s) => !!s.toast);
+  const sheet = useStore((s) => !!s.sheet);
+  const panel = useStore((s) => !!s.selectedId);
+  if (!canUndo || toast || sheet || panel) return null;
+  return (
+    <button className="btn undo-fab" onClick={undo}>
+      <Icon name="undo" /> {t('undo')}
+    </button>
+  );
+}
+
 export function Header() {
   const t = useT();
+  const mobile = useIsMobile();
   return (
     <header className="header">
       <div className="brand">
@@ -58,10 +101,10 @@ export function Header() {
           <h1>{t('appTitle')}</h1>
           <span>Project Frontier</span>
         </div>
-        <SaveState />
+        {mobile && <SaveState />}
       </div>
-      <SearchBox />
-      <Actions />
+      {!mobile && <SearchBox />}
+      {!mobile && <Actions />}
     </header>
   );
 }
@@ -99,15 +142,37 @@ export function LayerSwitches({ big }: { big?: boolean }) {
         <button key={k} className={'switch' + (layers[k] ? ' on' : '')} role="switch" aria-checked={layers[k]} onClick={() => toggle(k, mobile)}>
           <span className="knob" aria-hidden="true" />
           {t(`layer_${k}`)}
-          <span className="sr">{layers[k] ? t('on') : t('off')}</span>
         </button>
       ))}
     </div>
   );
 }
 
+export function SunSwitch() {
+  const t = useT();
+  const theme = useStore((s) => s.theme);
+  const set = useStore((s) => s.set);
+  return (
+    <button className={'switch' + (theme === 'sun' ? ' on' : '')} role="switch" aria-checked={theme === 'sun'} onClick={() => set({ theme: theme === 'sun' ? 'dark' : 'sun' })}>
+      <span className="knob" aria-hidden="true" />
+      <Icon name="sun" size={18} /> {t('sunMode')}
+    </button>
+  );
+}
+
+export function LangButton() {
+  const lang = useStore((s) => s.lang);
+  const set = useStore((s) => s.set);
+  return (
+    <button className="btn lang" lang={lang === 'es' ? 'en' : 'es'} aria-label={lang === 'es' ? 'Switch to English' : 'Cambiar a español'} onClick={() => set({ lang: lang === 'es' ? 'en' : 'es' })}>
+      <Icon name="globe" size={18} /> {lang === 'es' ? 'EN' : 'ES'}
+    </button>
+  );
+}
+
 export function Toolbar() {
   const t = useT();
+  const mobile = useIsMobile();
   const { tree } = useModel();
   const scopeId = useStore((s) => s.scopeId);
   const focusId = useStore((s) => s.focusId);
@@ -131,23 +196,35 @@ export function Toolbar() {
 
   return (
     <div className="toolbar">
+      <div className="toolbar-controls">
+        <div className="seg" role="group" aria-label={t('view')}>
+          <button className={view === 'tree' ? 'on' : ''} aria-pressed={view === 'tree'} onClick={() => set({ view: 'tree' })}>
+            <Icon name="tree" size={18} /> {t('viewTree')}
+          </button>
+          <button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => set({ view: 'list' })}>
+            <Icon name="list" size={18} /> {t('viewList')}
+          </button>
+        </div>
+        <SunSwitch />
+        <LangButton />
+      </div>
       <nav className="crumbs" aria-label={t('youAreHere')}>
-        <button className={'crumb' + (scopeId === null ? ' cur' : '')} onClick={() => setScope(null)}>
+        <button className={'crumb' + (scopeId === null ? ' cur' : '')} aria-current={scopeId === null ? 'page' : undefined} onClick={() => setScope(null)}>
           {t('everyone')}
         </button>
         {benchy && (
-          <>
-            <span className="sep">›</span>
+          <span className="crumb-wrap">
+            <span className="sep" aria-hidden="true">›</span>
             <button className={'crumb' + (scopeId === BENCH ? ' cur' : '')} onClick={() => setScope(BENCH)}>{t('bench')}</button>
-          </>
+          </span>
         )}
         {crumbs.map((c) => (
           <span key={c.id} className="crumb-wrap">
-            <span className="sep">›</span>
+            <span className="sep" aria-hidden="true">›</span>
             {isCrew(c.role) ? (
               <span className="crumb here">{c.name}</span>
             ) : (
-              <button className={'crumb' + (scopeId === c.id ? ' cur' : '')} onClick={() => setScope(c.id)}>
+              <button className={'crumb' + (scopeId === c.id ? ' cur' : '')} aria-current={scopeId === c.id ? 'page' : undefined} onClick={() => setScope(c.id)}>
                 {c.vacant ? t('vacant') : c.name}
               </button>
             )}
@@ -159,23 +236,17 @@ export function Toolbar() {
           </button>
         )}
       </nav>
-      <div className="toolbar-right">
-        <LayerSwitches />
-        <div className="seg" role="group" aria-label={t('view')}>
-          <button className={view === 'tree' ? 'on' : ''} aria-pressed={view === 'tree'} onClick={() => set({ view: 'tree' })}>
-            <Icon name="tree" size={18} /> {t('viewTree')}
-          </button>
-          <button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => set({ view: 'list' })}>
-            <Icon name="list" size={18} /> {t('viewList')}
-          </button>
+      {!mobile && (
+        <div className="toolbar-right">
+          <LayerSwitches />
+          <SaveState />
+          {!draft && (
+            <button className="btn" onClick={startDraft}>
+              <Icon name="draft" /> {t('tryChanges')}
+            </button>
+          )}
         </div>
-        <SaveState />
-        {!draft && (
-          <button className="btn" onClick={startDraft}>
-            <Icon name="draft" /> {t('tryChanges')}
-          </button>
-        )}
-      </div>
+      )}
     </div>
   );
 }

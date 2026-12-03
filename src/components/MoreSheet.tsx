@@ -1,6 +1,8 @@
 import { useRef } from 'react';
 import { makeSampleData } from '../data/sampleData';
 import { download, parseBackup } from '../lib/importExport';
+import { useInstall } from '../lib/install';
+import { useIsMobile } from './hooks';
 import { useStore, useT } from '../store';
 import { LayerSwitches } from './Chrome';
 import { Icon } from './Icon';
@@ -10,6 +12,8 @@ export function MoreSheet() {
   const t = useT();
   const s = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
+  const inst = useInstall();
+  const mobile = useIsMobile();
   const close = () => s.set({ sheet: null });
   const openBackup = async (file?: File) => {
     if (!file) return;
@@ -29,6 +33,14 @@ export function MoreSheet() {
 
   return (
     <Sheet title={t('more')} onClose={close}>
+      {inst.can && (
+        <section>
+          <button className="btn primary big" onClick={inst.install}>
+            <Icon name="download" /> {mobile ? t('install') : t('installPc')}
+          </button>
+          <p className="hint">{t('installHint')}</p>
+        </section>
+      )}
       <section>
         <h3>{t('layers')}</h3>
         <LayerSwitches big />
@@ -65,6 +77,16 @@ export function MoreSheet() {
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => openBackup(e.target.files?.[0])} />
           <button className="btn big" onClick={() => fileRef.current?.click()}><Icon name="upload" /> {t('openBackup')}</button>
         </div>
+      </section>
+      <section className="help">
+        <h3>{t('help')}</h3>
+        <p className="privacy"><Icon name="ok" /> <b>{mobile ? t('privacyPhone') : t('privacyPc')}</b></p>
+        <p>{t('privacyMore')}</p>
+        <ul className="plain">
+          <li>{t('help1')}</li>
+          <li>{t('help2')}</li>
+          <li>{t('help3')}</li>
+        </ul>
       </section>
       <section className="danger-zone">
         {s.isSample && s.people.length > 0 ? (

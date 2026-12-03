@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { makeSampleData } from './data/sampleData';
 import { missingRequired } from './lib/alerts';
-import { buildTree, headcount, lastName, parentKey, pathTo } from './lib/counts';
+import { buildTree, gfScopeOf, headcount, lastName, parentKey, pathTo } from './lib/counts';
 import { tr, type Lang, type TKey } from './lib/i18n';
 import * as repo from './lib/repository';
 import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
@@ -26,7 +26,8 @@ export type Sheet =
   | { type: 'import' }
   | { type: 'poster' }
   | { type: 'more' }
-  | { type: 'draft' };
+  | { type: 'draft' }
+  | { type: 'search'; forMove?: boolean };
 
 export interface Confirm {
   title: string;
@@ -82,7 +83,8 @@ interface State extends Settings {
   undo: () => void;
 }
 
-const isMobile = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+export const PHONE = '(max-width: 640px)';
+const isMobile = () => typeof window !== 'undefined' && window.matchMedia(PHONE).matches;
 
 export const useStore = create<State>((set, get) => {
   const active = () => get().draft ?? get().people;
@@ -143,7 +145,11 @@ export const useStore = create<State>((set, get) => {
       const want = params.get('rama');
       let scopeId: string | null = want && (want === BENCH || tree.byId.has(want)) ? want : null;
       const pinned = settings?.pinnedId && tree.byId.has(settings.pinnedId) ? settings.pinnedId : null;
-      if (!scopeId && isMobile()) scopeId = pinned ?? list.find((p) => p.role === 'foreman' && !p.vacant)?.id ?? null;
+      // Teléfono: abre en una rama de GF legible, nunca en el proyecto completo.
+      if (!scopeId && isMobile()) {
+        const start = pinned ?? list.find((p) => p.role === 'gf' && !p.vacant && tree.kids.get(p.id)?.length)?.id;
+        scopeId = start ? gfScopeOf(tree, start) : null;
+      }
       set({
         ...settings,
         pinnedId: pinned,
@@ -168,11 +174,7 @@ export const useStore = create<State>((set, get) => {
       let scopeId = s.scopeId;
       if (scopeId !== null) {
         const visible = scopeId === BENCH ? parentKey(tree.byId, path[0] ?? p) === BENCH : path.some((a) => a.id === scopeId) || id === scopeId;
-        if (!visible) {
-          const boss = isCrew(p.role) ? path[path.length - 1] : p;
-          scopeId = isMobile() ? (boss?.id ?? BENCH) : null;
-          if (boss && parentKey(tree.byId, path[0] ?? p) === BENCH) scopeId = isMobile() ? BENCH : null;
-        }
+        if (!visible) scopeId = isMobile() ? gfScopeOf(tree, id) : null;
       }
       set({
         collapsed: s.collapsed.filter((c) => !open.has(c) && c !== BENCH),

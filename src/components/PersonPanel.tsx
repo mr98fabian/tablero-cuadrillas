@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { certStatus, type Alert } from '../lib/alerts';
 import { headcount, initials, inBench, ratio } from '../lib/counts';
 import { routeOf } from '../lib/search';
@@ -48,6 +48,25 @@ export function PersonPanel() {
   const del = useStore((s) => s.deletePerson);
   const [certType, setCertType] = useState(CERT_TYPES[0]!);
   const [certDate, setCertDate] = useState('');
+  const sheetRef = useRef<HTMLElement>(null);
+  const dragStart = (e: React.PointerEvent) => {
+    const el = sheetRef.current;
+    if (!el) return;
+    const y0 = e.clientY;
+    let dy = 0;
+    const mv = (ev: PointerEvent) => {
+      dy = Math.max(0, ev.clientY - y0);
+      el.style.transform = `translateY(${dy}px)`;
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv);
+      window.removeEventListener('pointerup', up);
+      el.style.transform = '';
+      if (dy > 90) useStore.getState().set({ selectedId: null });
+    };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+  };
   const p: Person | undefined = id && id !== BENCH ? tree.byId.get(id) : undefined;
   if (!p) return null;
 
@@ -70,75 +89,37 @@ export function PersonPanel() {
     });
 
   return (
-    <aside className="panel" aria-label={t('personCard')}>
+    <aside className="panel" aria-label={t('personCard')} ref={sheetRef}>
+      <div className="panel-top">
+        <div className="grabber" aria-hidden="true" onPointerDown={dragStart} />
+        <button className="btn ghost" onClick={close}><Icon name="x" /> {t('close')}</button>
+      </div>
       <div className="panel-head">
         <span className={'avatar xl r-' + p.role}>{p.vacant ? '+' : initials(p.name)}</span>
         <div className="grow">
           {p.vacant ? <div className="pname">{t('vacant')}</div> : <InlineText big value={p.name} label={t('f_name')} onSave={(name) => update(p.id, { name })} />}
+          <div className="p-meta">
+            {t(`role_${p.role}`)}
+            {p.role === 'apprentice' && <span className="chip">APR</span>}
+            {' · '}
+            <BuildingDot color={buildingColor(buildings, p.building)} building={p.building} />
+          </div>
           <div className="route">{routeOf(tree, p) || (benched ? t('bench') : t('topLevel'))}</div>
         </div>
-        <button className="btn ghost" onClick={close}><Icon name="x" /> {t('close')}</button>
       </div>
 
       <div className="panel-body">
-        <div className="panel-actions">
-          {p.role !== 'super' && (
-            <button className="btn primary big" data-autofocus onClick={() => set({ sheet: { type: 'move', id: p.id } })}>
-              <Icon name="move" /> {t('moveTo')}
-            </button>
-          )}
-          {!crew && (
-            <button className="btn big" onClick={() => set({ sheet: { type: 'add', parentId: p.id } })}>
-              <Icon name="plus" /> {t('addHere')}
-            </button>
-          )}
-          {p.vacant && (
-            <button className="btn big" onClick={() => update(p.id, { vacant: false, name: t('newPerson') })}>
-              <Icon name="users" /> {t('fillVacant')}
-            </button>
-          )}
-          {!p.vacant && (
-            <button className={'btn big' + (pinnedId === p.id ? ' on' : '')} aria-pressed={pinnedId === p.id} onClick={() => set({ pinnedId: pinnedId === p.id ? null : p.id })}>
-              <Icon name="pin" /> {pinnedId === p.id ? t('unpin') : t('pinMine')}
-            </button>
-          )}
-        </div>
-
-        <div className="fields">
-          <label>
-            <span>{t('f_role')}</span>
-            <select value={p.role} onChange={(e) => update(p.id, { role: e.target.value as Person['role'] })}>
-              {ROLES.map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
-            </select>
-          </label>
-          <label>
-            <span>{t('f_building')}</span>
-            <input list="bldgs" defaultValue={p.building} key={p.id + p.building} onBlur={(e) => e.target.value.trim() !== p.building && update(p.id, { building: e.target.value.trim() })} />
-            <datalist id="bldgs">{buildings.map((b) => <option key={b} value={b} />)}</datalist>
-          </label>
-          {!p.vacant && (
-            <label>
-              <span>{t('f_nickname')}</span>
-              <input defaultValue={p.nickname ?? ''} key={p.id + (p.nickname ?? '')} onBlur={(e) => e.target.value.trim() !== (p.nickname ?? '') && update(p.id, { nickname: e.target.value.trim() || undefined })} />
-            </label>
-          )}
-          {!p.vacant && (
-            <label>
-              <span>{t('f_phone')}</span>
-              <input type="tel" defaultValue={p.phone ?? ''} key={p.id + (p.phone ?? '')} onBlur={(e) => e.target.value.trim() !== (p.phone ?? '') && update(p.id, { phone: e.target.value.trim() || undefined })} />
-            </label>
-          )}
-        </div>
-        <div className="row-gap">
-          <BuildingDot color={buildingColor(buildings, p.building)} building={p.building} />
-          {p.phone && !p.vacant && (
-            <>
-              <a className="btn" href={`tel:${p.phone}`}><Icon name="phone" /> {t('call')}</a>
-              <a className="btn" href={`sms:${p.phone}`}><Icon name="msg" /> {t('text')}</a>
-            </>
-          )}
-        </div>
-
+        {p.role !== 'super' && (
+          <button className="btn primary big" data-autofocus onClick={() => set({ sheet: { type: 'move', id: p.id } })}>
+            <Icon name="move" /> {t('moveTo')}
+          </button>
+        )}
+        {p.phone && !p.vacant && (
+          <div className="contact">
+            <a className="btn big" href={`tel:${p.phone}`}><Icon name="phone" /> {t('call')}</a>
+            <a className="btn big" href={`sms:${p.phone}`}><Icon name="msg" /> {t('text')}</a>
+          </div>
+        )}
         {p.role === 'foreman' && (
           <section>
             <h3>{t('crew')}</h3>
@@ -218,6 +199,53 @@ export function PersonPanel() {
             </div>
           </section>
         )}
+
+        <section>
+          <h3>{t('editData')}</h3>
+        <div className="fields">
+          <label>
+            <span>{t('f_role')}</span>
+            <select value={p.role} onChange={(e) => update(p.id, { role: e.target.value as Person['role'] })}>
+              {ROLES.map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>{t('f_building')}</span>
+            <input list="bldgs" defaultValue={p.building} key={p.id + p.building} onBlur={(e) => e.target.value.trim() !== p.building && update(p.id, { building: e.target.value.trim() })} />
+            <datalist id="bldgs">{buildings.map((b) => <option key={b} value={b} />)}</datalist>
+          </label>
+          {!p.vacant && (
+            <label>
+              <span>{t('f_nickname')}</span>
+              <input defaultValue={p.nickname ?? ''} key={p.id + (p.nickname ?? '')} onBlur={(e) => e.target.value.trim() !== (p.nickname ?? '') && update(p.id, { nickname: e.target.value.trim() || undefined })} />
+            </label>
+          )}
+          {!p.vacant && (
+            <label>
+              <span>{t('f_phone')}</span>
+              <input type="tel" defaultValue={p.phone ?? ''} key={p.id + (p.phone ?? '')} onBlur={(e) => e.target.value.trim() !== (p.phone ?? '') && update(p.id, { phone: e.target.value.trim() || undefined })} />
+            </label>
+          )}
+        </div>
+        </section>
+
+        <div className="panel-actions">
+          {!crew && (
+            <button className="btn big" onClick={() => set({ sheet: { type: 'add', parentId: p.id } })}>
+              <Icon name="plus" /> {t('addHere')}
+            </button>
+          )}
+          {p.vacant && (
+            <button className="btn big" onClick={() => update(p.id, { vacant: false, name: t('newPerson') })}>
+              <Icon name="users" /> {t('fillVacant')}
+            </button>
+          )}
+          {!p.vacant && (
+            <button className={'btn big' + (pinnedId === p.id ? ' on' : '')} aria-pressed={pinnedId === p.id} onClick={() => set({ pinnedId: pinnedId === p.id ? null : p.id })}>
+              <Icon name="pin" /> {pinnedId === p.id ? t('unpin') : t('pinMine')}
+            </button>
+          )}
+        </div>
 
         <div className="danger-zone">
           {p.role !== 'super' && !benched && (

@@ -1,5 +1,12 @@
 const es = {
   appTitle: 'Tablero de Cuadrillas',
+  savedShort: 'Guardado', searchShort: 'Buscar', sunMode: 'Modo sol', editData: 'Editar datos', whoMoves: '¿A quién vas a mover?',
+  searchSheetHint: 'Escribe un nombre, apodo, foreman, edificio o certificación. Se aceptan errores de dedo.',
+  install: 'Instalar en este teléfono', installPc: 'Instalar en esta computadora', installHint: 'Queda como app: abre sin internet y sin barra del navegador.',
+  help: 'Ayuda', privacyPhone: 'Tus datos no salen de este teléfono.', privacyPc: 'Tus datos no salen de esta computadora.',
+  privacyMore: 'La lista se guarda solo en este dispositivo y funciona sin internet. Para pasarla a otro, usa Guardar respaldo.',
+  help1: 'Mover: toca a la persona → Mover a… → toca el destino.', help2: 'Buscar: tolera acentos y errores de dedo.', help3: 'Cada cambio se puede deshacer.',
+  beforeAfter: 'Antes → Después',
   close: 'Cerrar', undo: 'Deshacer', cancel: 'Cancelar', back: 'Volver', hide: 'Ocultar', remove: 'Quitar', on: 'activada', off: 'apagada',
   search: 'Buscar persona', searchPh: 'Buscar por nombre, apodo, foreman, edificio…', listening: 'Escuchando…', dictate: 'Dictar',
   didYouMean: '¿Quisiste decir', noResults: 'Nadie coincide con “{q}”.', noResultsHint: 'Prueba con el apellido, el apodo o el nombre del foreman.',
@@ -73,6 +80,13 @@ export type TKey = keyof typeof es;
 
 const en: Record<TKey, string> = {
   appTitle: 'Crew Board',
+  savedShort: 'Saved', searchShort: 'Search', sunMode: 'Sun mode', editData: 'Edit details', whoMoves: 'Who are you moving?',
+  searchSheetHint: 'Type a name, nickname, foreman, building or certification. Typos are OK.',
+  install: 'Install on this phone', installPc: 'Install on this computer', installHint: 'It becomes an app: opens without internet and without the browser bar.',
+  help: 'Help', privacyPhone: 'Your data never leaves this phone.', privacyPc: 'Your data never leaves this computer.',
+  privacyMore: 'The list is stored only on this device and works offline. To move it to another one, use Save backup.',
+  help1: 'Move: tap the person → Move to… → tap the destination.', help2: 'Search: accents and typos are OK.', help3: 'Every change can be undone.',
+  beforeAfter: 'Before → After',
   close: 'Close', undo: 'Undo', cancel: 'Cancel', back: 'Back', hide: 'Hide', remove: 'Remove', on: 'on', off: 'off',
   search: 'Find a person', searchPh: 'Search by name, nickname, foreman, building…', listening: 'Listening…', dictate: 'Speak',
   didYouMean: 'Did you mean', noResults: 'No one matches “{q}”.', noResultsHint: 'Try the last name, the nickname, or the foreman’s name.',

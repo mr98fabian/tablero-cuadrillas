@@ -45,9 +45,10 @@ export function cardSize(p: Person, layers: Layers) {
 
 export function computeLayout(
   t: Tree,
-  opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers },
+  opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers; vertical?: boolean },
 ): { nodes: LNode[]; edges: LEdge[] } {
   const { collapsed, scopeId, layers } = opts;
+  if (opts.vertical) return columnLayout(t, opts);
   const nodes: LNode[] = [];
   const edges: LEdge[] = [];
   const g = new dagre.graphlib.Graph();
@@ -108,6 +109,38 @@ export function computeLayout(
     const bx = upper.length ? maxRight + 90 : 0;
     nodes.push({ id: BENCH, x: bx, y: 0, w: BENCH_W, h: BENCH_H, ax: bx, ay: 0 });
     if (!collapsed.has(BENCH)) stack(BENCH, bx, 0, kidsOf(t, BENCH), BENCH, 1, { y: BENCH_H + GAP + 4 });
+  }
+  return { nodes, edges };
+}
+
+/** Teléfono: todo en una columna con sangría por nivel, para leer a escala real y bajar con el dedo. */
+function columnLayout(t: Tree, opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers }) {
+  const { collapsed, scopeId, layers } = opts;
+  const nodes: LNode[] = [];
+  const edges: LEdge[] = [];
+  let y = 0;
+  const place = (p: Person, depth: number, parent: string | null) => {
+    const s = cardSize(p, layers);
+    nodes.push({ id: p.id, x: INDENT * depth, y, w: s.w, h: s.h, ax: INDENT * depth, ay: y });
+    if (parent) edges.push({ id: `${parent}>${p.id}`, source: parent, target: p.id, stack: true });
+    y += s.h + GAP;
+    if (!collapsed.has(p.id)) for (const k of kidsOf(t, p.id)) place(k, depth + 1, p.id);
+  };
+  let showBench = scopeId === null || scopeId === BENCH;
+  if (scopeId && scopeId !== BENCH) {
+    const p = t.byId.get(scopeId);
+    if (p && !isCrew(p.role)) place(p, 0, null);
+    else showBench = !p;
+  } else if (scopeId === null) {
+    for (const s of kidsOf(t, ROOT)) {
+      place(s, 0, null);
+      y += 20;
+    }
+  }
+  if (showBench) {
+    nodes.push({ id: BENCH, x: 0, y, w: BENCH_W, h: BENCH_H, ax: 0, ay: y });
+    y += BENCH_H + GAP;
+    if (!collapsed.has(BENCH)) for (const k of kidsOf(t, BENCH)) place(k, 1, BENCH);
   }
   return { nodes, edges };
 }

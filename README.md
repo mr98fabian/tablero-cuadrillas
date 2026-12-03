@@ -61,6 +61,13 @@ Columnas de la plantilla:
 - **Capas:** Conteos · Alertas · Edificio · Certificaciones.
 - **Más:** idioma ES/EN, Modo sol (alto contraste para exteriores), respaldo y carga de lista.
 
+## En el teléfono y la tablet
+
+- **Teléfono:** abre en la rama de un GF, en una columna legible (sin pellizcar). Abajo, al alcance del pulgar: **Buscar · Agregar persona · Mover a… · Imprimir póster · Más**. "Todos" o "Ver todo" muestran el proyecto completo.
+- **Mover en 3 toques:** persona → Mover a… → destino. Sin nadie elegido, **Mover a…** primero pregunta a quién.
+- **Tablet en vertical:** árbol 60 % y la persona 40 % a la derecha; en horizontal, panel flotante. Se puede arrastrar con el dedo.
+- **Instalar:** Más → *Instalar en este teléfono* (Android/Chrome). En iPhone: Compartir → *Agregar a inicio*. Ya instalada, funciona en modo avión: ver, buscar, mover y agregar.
+
 ## Reglas de alertas
 
 - Tamaño de cuadrilla: ideal 6–10, aviso 11–12, crítico 13+.

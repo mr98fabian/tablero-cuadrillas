@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { computeAlerts, rollup } from '../lib/alerts';
 import { buildTree } from '../lib/counts';
-import { useActive } from '../store';
+import { PHONE, useActive } from '../store';
 
 export function useIsMobile() {
-  const q = '(max-width: 760px)';
+  const q = PHONE;
   const [m, setM] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
     const mq = window.matchMedia(q);

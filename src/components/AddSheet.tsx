@@ -17,20 +17,23 @@ export function AddSheet({ parentId }: { parentId?: string }) {
   const scopeId = useStore((s) => s.scopeId);
 
   // Contexto: donde está parado el usuario decide foreman, rol y edificio.
+  // Si tocaste a alguien (o "Agregar aquí"), la persona nueva va con esa gente.
+  // Si solo estás viendo una rama, lo más común es un journeyman: entra a Sin asignar y eliges foreman abajo.
+  const picked = parentId ?? selectedId;
   const ctx = (() => {
-    const ref = parentId ?? selectedId ?? scopeId;
-    if (!ref || ref === BENCH) return null;
-    const p = tree.byId.get(ref);
+    if (!picked || picked === BENCH) return null;
+    const p = tree.byId.get(picked);
     if (!p) return null;
     return isCrew(p.role) ? (pathTo(tree, p.id).pop() ?? null) : p;
   })();
+  const scopeBuilding = scopeId && scopeId !== BENCH ? (tree.byId.get(scopeId)?.building ?? '') : '';
   const childRole = (r?: Role): Role => (r === 'super' ? 'gf' : r === 'gf' ? 'foreman' : 'journeyman');
 
   const [name, setName] = useState('');
   const [many, setMany] = useState(false);
   const [role, setRole] = useState<Role>(childRole(ctx?.role));
   const [boss, setBoss] = useState<string>(ctx?.id ?? '');
-  const [building, setBuilding] = useState(ctx?.building ?? '');
+  const [building, setBuilding] = useState(ctx?.building ?? scopeBuilding);
   const onVoice = useCallback((text: string) => setName((v) => (v ? v + '\n' : '') + text.replace(/\b\w/g, (c) => c.toUpperCase())), []);
   const voice = useVoice(lang, onVoice);
 
@@ -57,9 +60,9 @@ export function AddSheet({ parentId }: { parentId?: string }) {
         <label>
           <span>{many ? t('f_names') : t('f_name')}</span>
           {many ? (
-            <textarea rows={6} value={name} data-autofocus placeholder={t('namesPh')} onChange={(e) => setName(e.target.value)} />
+            <textarea rows={6} value={name} autoCapitalize="words" autoCorrect="off" spellCheck={false} data-autofocus placeholder={t('namesPh')} onChange={(e) => setName(e.target.value)} />
           ) : (
-            <input value={name} data-autofocus placeholder={t('namePh')} autoComplete="off" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+            <input value={name} data-autofocus placeholder={t('namePh')} autoComplete="off" autoCapitalize="words" autoCorrect="off" spellCheck={false} enterKeyHint="done" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
           )}
         </label>
         <div className="row-gap">
