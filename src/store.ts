@@ -1,0 +1,367 @@
+import { create } from 'zustand';
+import { makeSampleData } from './data/sampleData';
+import { missingRequired } from './lib/alerts';
+import { buildTree, headcount, lastName, parentKey, pathTo } from './lib/counts';
+import { tr, type Lang, type TKey } from './lib/i18n';
+import * as repo from './lib/repository';
+import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
+
+interface Snapshot {
+  people: Person[];
+  draft: Person[] | null;
+  isSample: boolean;
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  undo: boolean;
+  warn?: string;
+}
+
+export type Sheet =
+  | null
+  | { type: 'move'; id: string }
+  | { type: 'add'; parentId?: string }
+  | { type: 'import' }
+  | { type: 'poster' }
+  | { type: 'more' }
+  | { type: 'draft' };
+
+export interface Confirm {
+  title: string;
+  body: string;
+  ok: string;
+  onOk: () => void;
+}
+
+interface Settings {
+  lang: Lang;
+  theme: 'dark' | 'sun';
+  layers: Layers;
+  pinnedId: string | null;
+  recents: string[];
+  freq: Record<string, number>;
+  isSample: boolean;
+  checklist: { moved: boolean; added: boolean; printed: boolean; hidden: boolean };
+  view: 'tree' | 'list';
+}
+
+interface State extends Settings {
+  ready: boolean;
+  people: Person[];
+  draft: Person[] | null;
+  undoStack: Snapshot[];
+  toast: Toast | null;
+  sheet: Sheet;
+  confirm: Confirm | null;
+  collapsed: string[];
+  scopeId: string | null;
+  focusId: string | null;
+  selectedId: string | null;
+  centerOn: { id: string; n: number } | null;
+  saveState: 'saved' | 'saving';
+
+  init: () => Promise<void>;
+  t: (key: TKey, params?: Record<string, string | number>) => string;
+  set: (patch: Partial<State>) => void;
+  select: (id: string | null) => void;
+  reveal: (id: string) => void;
+  setScope: (id: string | null) => void;
+  toggleCollapsed: (id: string) => void;
+  toggleLayer: (k: keyof Layers, single: boolean) => void;
+  movePerson: (id: string, target: string) => void;
+  addPeople: (names: string[], ctx: { parentId: string | null; role: Role; building: string }) => void;
+  updatePerson: (id: string, patch: Partial<Person>) => void;
+  deletePerson: (id: string) => void;
+  replaceAll: (list: Person[], label: string, sample?: boolean) => void;
+  appendAll: (list: Person[], label: string) => void;
+  startDraft: () => void;
+  applyDraft: () => void;
+  discardDraft: () => void;
+  undo: () => void;
+}
+
+const isMobile = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+
+export const useStore = create<State>((set, get) => {
+  const active = () => get().draft ?? get().people;
+  const t: State['t'] = (key, params) => tr(get().lang, key, params);
+
+  /** Toda acción reversible pasa por aquí: guarda foto, aplica y ofrece Deshacer. */
+  const commit = (next: Person[], text: string, extra: Partial<State> = {}, warn?: string) => {
+    const s = get();
+    const snap: Snapshot = { people: s.people, draft: s.draft, isSample: s.isSample };
+    set({
+      undoStack: [...s.undoStack.slice(-49), snap],
+      ...(s.draft ? { draft: next } : { people: next }),
+      toast: { id: Date.now(), text, undo: true, warn },
+      ...extra,
+    });
+  };
+
+  return {
+    ready: false,
+    people: [],
+    draft: null,
+    undoStack: [],
+    toast: null,
+    sheet: null,
+    confirm: null,
+    collapsed: [],
+    scopeId: null,
+    focusId: null,
+    selectedId: null,
+    centerOn: null,
+    saveState: 'saved',
+    lang: 'es',
+    theme: 'dark',
+    layers: { counts: true, alerts: false, building: false, certs: false },
+    pinnedId: null,
+    recents: [],
+    freq: {},
+    isSample: false,
+    checklist: { moved: false, added: false, printed: false, hidden: false },
+    view: 'tree',
+
+    t,
+    set: (patch) => set(patch),
+
+    init: async () => {
+      let people: Person[] | undefined;
+      let draft: Person[] | null | undefined;
+      let settings: Partial<Settings> | undefined;
+      try {
+        [people, draft, settings] = await Promise.all([repo.loadPeople(), repo.loadDraft(), repo.loadSettings<Partial<Settings>>()]);
+      } catch {
+        /* sin IndexedDB (modo privado): se trabaja en memoria */
+      }
+      const first = !people;
+      const list = people ?? makeSampleData();
+      const tree = buildTree(list);
+      const params = new URLSearchParams(location.search);
+      const want = params.get('rama');
+      let scopeId: string | null = want && (want === BENCH || tree.byId.has(want)) ? want : null;
+      const pinned = settings?.pinnedId && tree.byId.has(settings.pinnedId) ? settings.pinnedId : null;
+      if (!scopeId && isMobile()) scopeId = pinned ?? list.find((p) => p.role === 'foreman' && !p.vacant)?.id ?? null;
+      set({
+        ...settings,
+        pinnedId: pinned,
+        people: list,
+        draft: draft ?? null,
+        isSample: first ? true : (settings?.isSample ?? false),
+        scopeId,
+        ready: true,
+      });
+    },
+
+    select: (id) => set({ selectedId: id, focusId: id }),
+
+    /** Lleva la vista a una persona: abre lo colapsado, ajusta la rama visible y la centra. */
+    reveal: (id) => {
+      const s = get();
+      const tree = buildTree(active());
+      const p = tree.byId.get(id);
+      if (!p) return;
+      const path = pathTo(tree, id);
+      const open = new Set(path.map((a) => a.id));
+      let scopeId = s.scopeId;
+      if (scopeId !== null) {
+        const visible = scopeId === BENCH ? parentKey(tree.byId, path[0] ?? p) === BENCH : path.some((a) => a.id === scopeId) || id === scopeId;
+        if (!visible) {
+          const boss = isCrew(p.role) ? path[path.length - 1] : p;
+          scopeId = isMobile() ? (boss?.id ?? BENCH) : null;
+          if (boss && parentKey(tree.byId, path[0] ?? p) === BENCH) scopeId = isMobile() ? BENCH : null;
+        }
+      }
+      set({
+        collapsed: s.collapsed.filter((c) => !open.has(c) && c !== BENCH),
+        scopeId,
+        selectedId: id,
+        focusId: id,
+        view: 'tree',
+        centerOn: { id, n: Date.now() },
+      });
+    },
+
+    setScope: (id) => set({ scopeId: id, focusId: null }),
+
+    toggleCollapsed: (id) => {
+      const c = get().collapsed;
+      set({ collapsed: c.includes(id) ? c.filter((x) => x !== id) : [...c, id] });
+    },
+
+    toggleLayer: (k, single) => {
+      const cur = get().layers;
+      const on = !cur[k];
+      set({ layers: single && on ? { counts: false, alerts: false, building: false, certs: false, [k]: true } : { ...cur, [k]: on } });
+    },
+
+    movePerson: (id, target) => {
+      const s = get();
+      const list = active();
+      const tree = buildTree(list);
+      const p = tree.byId.get(id);
+      if (!p) return;
+      const dest = target === BENCH ? null : tree.byId.get(target);
+      if (target !== BENCH && !dest) return;
+      if ((target === BENCH ? BENCH : dest!.id) === parentKey(tree.byId, p)) return;
+      const n = headcount(tree, id);
+      const next = list.map((x) =>
+        x.id === id ? { ...x, parentId: dest ? dest.id : null, building: dest && isCrew(x.role) && dest.building ? dest.building : x.building } : x,
+      );
+      const destName = dest ? (dest.vacant ? t('vacant') : lastName(dest.name)) : t('bench');
+      const miss = dest ? missingRequired(p) : [];
+      if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(30);
+      commit(
+        next,
+        `${p.name} → ${destName}${n ? ` (${t('plusPeople', { n })})` : ''}`,
+        {
+          sheet: null,
+          checklist: { ...s.checklist, moved: true },
+          recents: dest ? [dest.id, ...s.recents.filter((r) => r !== dest.id)].slice(0, 3) : s.recents,
+          freq: dest ? { ...s.freq, [dest.id]: (s.freq[dest.id] ?? 0) + 1 } : s.freq,
+        },
+        miss.length ? t('missingWarn', { name: p.name, certs: miss.join(', ') }) : undefined,
+      );
+    },
+
+    addPeople: (names, ctx) => {
+      const clean = names.map((n) => n.trim()).filter(Boolean);
+      if (!clean.length) return;
+      const created: Person[] = clean.map((name) => ({ id: uid(), name, role: ctx.role, parentId: ctx.parentId, building: ctx.building, certs: [] }));
+      const s = get();
+      commit([...active(), ...created], clean.length === 1 ? t('addedOne', { name: clean[0]! }) : t('addedMany', { n: clean.length }), {
+        sheet: null,
+        checklist: { ...s.checklist, added: true },
+      });
+      if (created.length === 1) get().reveal(created[0]!.id);
+    },
+
+    updatePerson: (id, patch) => {
+      const list = active();
+      const p = list.find((x) => x.id === id);
+      if (!p) return;
+      commit(
+        list.map((x) => (x.id === id ? { ...x, ...patch } : x)),
+        t('updated', { name: patch.name ?? p.name }),
+      );
+    },
+
+    deletePerson: (id) => {
+      const list = active();
+      const p = list.find((x) => x.id === id);
+      if (!p) return;
+      commit(
+        list.filter((x) => x.id !== id),
+        t('deleted', { name: p.vacant ? t('vacant') : p.name }),
+        { selectedId: null, focusId: null, scopeId: get().scopeId === id ? null : get().scopeId },
+      );
+    },
+
+    replaceAll: (list, label, sample = false) => {
+      const s = get();
+      set({
+        undoStack: [...s.undoStack.slice(-49), { people: s.people, draft: s.draft, isSample: s.isSample }],
+        people: list,
+        draft: null,
+        isSample: sample,
+        toast: { id: Date.now(), text: label, undo: true },
+        sheet: null,
+        selectedId: null,
+        focusId: null,
+        scopeId: null,
+        collapsed: [],
+      });
+    },
+
+    appendAll: (list, label) => commit([...active(), ...list], label, { sheet: null }),
+
+    startDraft: () => set({ draft: get().people, toast: { id: Date.now(), text: t('draftStarted'), undo: false } }),
+
+    applyDraft: () => {
+      const s = get();
+      if (!s.draft) return;
+      set({
+        undoStack: [...s.undoStack.slice(-49), { people: s.people, draft: s.draft, isSample: s.isSample }],
+        people: s.draft,
+        draft: null,
+        sheet: null,
+        toast: { id: Date.now(), text: t('draftApplied'), undo: true },
+      });
+    },
+
+    discardDraft: () => {
+      const s = get();
+      if (!s.draft) return;
+      set({
+        undoStack: [...s.undoStack.slice(-49), { people: s.people, draft: s.draft, isSample: s.isSample }],
+        draft: null,
+        sheet: null,
+        toast: { id: Date.now(), text: t('draftDiscarded'), undo: true },
+      });
+    },
+
+    undo: () => {
+      const s = get();
+      const snap = s.undoStack[s.undoStack.length - 1];
+      if (!snap) return;
+      set({
+        undoStack: s.undoStack.slice(0, -1),
+        people: snap.people,
+        draft: snap.draft,
+        isSample: snap.isSample,
+        toast: { id: Date.now(), text: t('undone'), undo: false },
+      });
+    },
+  };
+});
+
+export const useActive = () => useStore((s) => s.draft ?? s.people);
+export const useT = () => {
+  useStore((s) => s.lang);
+  return useStore.getState().t;
+};
+
+/** Cuántas personas cambian de jefe (o entran/salen) entre lo aplicado y el borrador. */
+export function draftChanges(people: Person[], draft: Person[]): number {
+  const before = new Map(people.map((p) => [p.id, p]));
+  let n = 0;
+  for (const p of draft) {
+    const b = before.get(p.id);
+    if (!b || b.parentId !== p.parentId || b.role !== p.role || b.name !== p.name) n++;
+    before.delete(p.id);
+  }
+  return n + before.size;
+}
+
+// Guardado automático en el dispositivo.
+let timer: ReturnType<typeof setTimeout> | undefined;
+useStore.subscribe((s, prev) => {
+  if (!s.ready) return;
+  const dataChanged = s.people !== prev.people || s.draft !== prev.draft;
+  const settingsChanged =
+    s.lang !== prev.lang || s.theme !== prev.theme || s.layers !== prev.layers || s.pinnedId !== prev.pinnedId || s.recents !== prev.recents ||
+    s.freq !== prev.freq || s.isSample !== prev.isSample || s.checklist !== prev.checklist || s.view !== prev.view || !prev.ready;
+  if (!dataChanged && !settingsChanged) return;
+  if (dataChanged && s.saveState !== 'saving') useStore.setState({ saveState: 'saving' });
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const x = useStore.getState();
+    try {
+      await Promise.all([
+        repo.savePeople(x.people),
+        repo.saveDraft(x.draft),
+        repo.saveSettings({
+          lang: x.lang, theme: x.theme, layers: x.layers, pinnedId: x.pinnedId, recents: x.recents, freq: x.freq,
+          isSample: x.isSample, checklist: x.checklist, view: x.view,
+        }),
+      ]);
+    } catch {
+      /* sin almacenamiento disponible */
+    }
+    useStore.setState({ saveState: 'saved' });
+  }, 200);
+});
+
+export { ROOT };

@@ -1,0 +1,113 @@
+import * as dagre from '@dagrejs/dagre';
+import { kidsOf, type Tree } from './counts';
+import { BENCH, ROOT, isCrew, type Layers, type Person } from './types';
+
+export interface LNode {
+  id: string;
+  /** Posición relativa al padre visual (o absoluta si no tiene). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  parent?: string;
+  /** Posición absoluta en el lienzo. */
+  ax: number;
+  ay: number;
+}
+
+export interface LEdge {
+  id: string;
+  source: string;
+  target: string;
+  stack: boolean;
+}
+
+const ROW = 26;
+const INDENT = 28;
+const GAP = 8;
+export const BENCH_W = 260;
+export const BENCH_H = 84;
+
+/** Tamaño de tarjeta según nivel y capas activas. */
+export function cardSize(p: Person, layers: Layers) {
+  const crew = isCrew(p.role);
+  const w = p.role === 'super' ? 280 : crew ? 240 : 264;
+  let rows = 0;
+  if (!p.vacant) {
+    if (layers.counts && !crew) rows++;
+    if (layers.alerts) rows++;
+    if (layers.certs) rows++;
+  } else if (layers.alerts && p.role === 'foreman') rows++;
+  if (layers.building) rows++;
+  const base = crew ? 64 : 116;
+  return { w, h: base + rows * ROW + (rows ? 6 : 0) };
+}
+
+export function computeLayout(
+  t: Tree,
+  opts: { collapsed: Set<string>; scopeId: string | null; layers: Layers },
+): { nodes: LNode[]; edges: LEdge[] } {
+  const { collapsed, scopeId, layers } = opts;
+  const nodes: LNode[] = [];
+  const edges: LEdge[] = [];
+  const g = new dagre.graphlib.Graph();
+  g.setGraph({ rankdir: 'TB', nodesep: 44, ranksep: 70, marginx: 0, marginy: 0 });
+  g.setDefaultEdgeLabel(() => ({}));
+
+  const upper: Person[] = [];
+  const walk = (p: Person) => {
+    const s = cardSize(p, layers);
+    upper.push(p);
+    g.setNode(p.id, { width: p.role === 'foreman' ? s.w + INDENT : s.w, height: s.h });
+    if (collapsed.has(p.id) || p.role === 'foreman') return;
+    for (const k of kidsOf(t, p.id)) {
+      g.setEdge(p.id, k.id);
+      edges.push({ id: `${p.id}>${k.id}`, source: p.id, target: k.id, stack: false });
+      walk(k);
+    }
+  };
+
+  let showBench = scopeId === null || scopeId === BENCH;
+  if (scopeId && scopeId !== BENCH) {
+    const p = t.byId.get(scopeId);
+    if (p && !isCrew(p.role)) walk(p);
+    else showBench = !p;
+  } else if (scopeId === null) {
+    for (const s of kidsOf(t, ROOT)) walk(s);
+  }
+  if (upper.length) dagre.layout(g);
+
+  let maxRight = 0;
+  for (const p of upper) {
+    const n = g.node(p.id);
+    const s = cardSize(p, layers);
+    const x = n.x - n.width / 2;
+    const y = n.y - n.height / 2;
+    nodes.push({ id: p.id, x, y, w: s.w, h: s.h, ax: x, ay: y });
+    maxRight = Math.max(maxRight, x + n.width);
+  }
+
+  // Cuadrillas: columna apilada debajo de su foreman.
+  const stack = (ownerId: string, ox: number, oy: number, list: Person[], parentId: string, depth: number, cursor: { y: number }) => {
+    for (const k of list) {
+      const s = cardSize(k, layers);
+      const x = INDENT * depth;
+      nodes.push({ id: k.id, x, y: cursor.y, w: s.w, h: s.h, parent: ownerId, ax: ox + x, ay: oy + cursor.y });
+      edges.push({ id: `${parentId}>${k.id}`, source: parentId, target: k.id, stack: true });
+      cursor.y += s.h + GAP;
+      if (!collapsed.has(k.id)) stack(ownerId, ox, oy, kidsOf(t, k.id), k.id, depth + 1, cursor);
+    }
+  };
+  for (const p of upper) {
+    if (p.role !== 'foreman' || collapsed.has(p.id)) continue;
+    const me = nodes.find((n) => n.id === p.id)!;
+    stack(p.id, me.x, me.y, kidsOf(t, p.id), p.id, 1, { y: me.h + GAP + 4 });
+  }
+
+  if (showBench) {
+    const bx = upper.length ? maxRight + 90 : 0;
+    nodes.push({ id: BENCH, x: bx, y: 0, w: BENCH_W, h: BENCH_H, ax: bx, ay: 0 });
+    if (!collapsed.has(BENCH)) stack(BENCH, bx, 0, kidsOf(t, BENCH), BENCH, 1, { y: BENCH_H + GAP + 4 });
+  }
+  return { nodes, edges };
+}

@@ -1,0 +1,80 @@
+import { useRef } from 'react';
+import { makeSampleData } from '../data/sampleData';
+import { download, parseBackup } from '../lib/importExport';
+import { useStore, useT } from '../store';
+import { LayerSwitches } from './Chrome';
+import { Icon } from './Icon';
+import { Sheet } from './Sheet';
+
+export function MoreSheet() {
+  const t = useT();
+  const s = useStore();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const close = () => s.set({ sheet: null });
+  const openBackup = async (file?: File) => {
+    if (!file) return;
+    const list = parseBackup(await file.text());
+    if (!list) return s.set({ toast: { id: Date.now(), text: t('backupBad'), undo: false } });
+    s.replaceAll(list, t('backupOpened', { n: list.length }));
+  };
+  const wipe = () =>
+    s.set({
+      confirm: {
+        title: t('wipeTitle'),
+        body: t('wipeBody', { n: s.people.length }),
+        ok: t('wipeOk'),
+        onOk: () => s.replaceAll([], t('wiped')),
+      },
+    });
+
+  return (
+    <Sheet title={t('more')} onClose={close}>
+      <section>
+        <h3>{t('layers')}</h3>
+        <LayerSwitches big />
+      </section>
+      <section>
+        <h3>{t('display')}</h3>
+        <div className="menu">
+          <button className="btn big" onClick={() => s.set({ lang: s.lang === 'es' ? 'en' : 'es' })}>
+            <Icon name="globe" /> {s.lang === 'es' ? 'Switch to English' : 'Cambiar a español'}
+          </button>
+          <button className={'btn big' + (s.theme === 'sun' ? ' on' : '')} aria-pressed={s.theme === 'sun'} onClick={() => s.set({ theme: s.theme === 'sun' ? 'dark' : 'sun' })}>
+            <Icon name="sun" /> {s.theme === 'sun' ? t('sunOff') : t('sunOn')}
+          </button>
+        </div>
+      </section>
+      <section>
+        <h3>{t('planning')}</h3>
+        <div className="menu">
+          {s.draft ? (
+            <button className="btn big" onClick={() => s.set({ sheet: { type: 'draft' } })}><Icon name="draft" /> {t('reviewChanges')}</button>
+          ) : (
+            <button className="btn big" onClick={() => { s.startDraft(); close(); }}><Icon name="draft" /> {t('tryChanges')}</button>
+          )}
+        </div>
+        <p className="hint">{t('draftExplain')}</p>
+      </section>
+      <section>
+        <h3>{t('yourList')}</h3>
+        <div className="menu">
+          <button className="btn big" onClick={() => s.set({ sheet: { type: 'import' } })}><Icon name="upload" /> {t('loadList')}</button>
+          <button className="btn big" onClick={() => download(`cuadrillas-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ people: s.people }, null, 2), 'application/json')}>
+            <Icon name="download" /> {t('saveBackup')}
+          </button>
+          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => openBackup(e.target.files?.[0])} />
+          <button className="btn big" onClick={() => fileRef.current?.click()}><Icon name="upload" /> {t('openBackup')}</button>
+        </div>
+      </section>
+      <section className="danger-zone">
+        {s.isSample && s.people.length > 0 ? (
+          <button className="btn big danger" onClick={() => s.replaceAll([], t('sampleCleared'))}><Icon name="trash" /> {t('clearSample')}</button>
+        ) : s.people.length > 0 ? (
+          <button className="btn big danger" onClick={wipe}><Icon name="trash" /> {t('wipeAll')}</button>
+        ) : (
+          <button className="btn big" onClick={() => s.replaceAll(makeSampleData(), t('sampleLoaded'), true)}><Icon name="users" /> {t('loadSample')}</button>
+        )}
+      </section>
+    </Sheet>
+  );
+}

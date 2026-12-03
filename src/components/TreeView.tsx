@@ -1,0 +1,375 @@
+import {
+  BaseEdge, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesState, useOnViewportChange, useReactFlow,
+  type Edge, type EdgeProps, type Node, type NodeProps,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Tally } from '../lib/alerts';
+import { branchSet, descendants, headcount, initials, kidsOf, ratio, resolveTarget, parentKey } from '../lib/counts';
+import { computeLayout } from '../lib/layout';
+import { BENCH, isCrew, type Layers, type Person } from '../lib/types';
+import { useStore, useT } from '../store';
+import { AlertTally, BuildingDot, CertSummary, SpanBadge } from './Badges';
+import { buildingColor, buildingsOf, useIsMobile, useModel } from './hooks';
+import { Icon } from './Icon';
+
+interface CardData extends Record<string, unknown> {
+  person: Person | null;
+  count: number;
+  crews: number;
+  jm: number;
+  apr: number;
+  tally?: Tally;
+  layers: Layers;
+  bcolor: string;
+  dim: boolean;
+  lift: boolean;
+  drop: boolean;
+  dragN: number | null;
+  collapsed: boolean;
+  hasKids: boolean;
+  selected: boolean;
+  pinned: boolean;
+  canDrag: boolean;
+}
+
+type CardNode = Node<CardData>;
+
+function tilt(e: React.MouseEvent<HTMLDivElement>) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width - 0.5;
+  const y = (e.clientY - r.top) / r.height - 0.5;
+  el.style.setProperty('--ry', `${x * 7}deg`);
+  el.style.setProperty('--rx', `${-y * 7}deg`);
+}
+function untilt(e: React.MouseEvent<HTMLDivElement>) {
+  e.currentTarget.style.setProperty('--ry', '0deg');
+  e.currentTarget.style.setProperty('--rx', '0deg');
+}
+
+const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
+  const t = useT();
+  const select = useStore((s) => s.select);
+  const toggle = useStore((s) => s.toggleCollapsed);
+  const p = data.person;
+  const cls = ['card', data.dim && 'dim', data.lift && 'lift', data.drop && 'drop', data.selected && 'sel'];
+
+  if (!p) {
+    return (
+      <div className={[...cls, 'r-bench'].filter(Boolean).join(' ')}>
+        <Handle type="source" position={Position.Bottom} id="s" className="h-stack" />
+        <button className="card-main nodrag" onClick={() => select(BENCH)}>
+          <span className="avatar"><Icon name="users" /></span>
+          <span className="card-text">
+            <span className="name">{t('bench')}</span>
+            <span className="role">{t('benchHint')}</span>
+          </span>
+          <span className="count">{data.count}</span>
+        </button>
+      </div>
+    );
+  }
+
+  const crew = isCrew(p.role);
+  cls.push(`r-${p.role}`, !!p.vacant && 'vacant');
+  return (
+    <div className={cls.filter(Boolean).join(' ')} onMouseMove={tilt} onMouseLeave={untilt}>
+      <Handle type="target" position={Position.Top} id="t" />
+      <Handle type="target" position={Position.Left} id="l" />
+      <Handle type="source" position={Position.Bottom} id="b" />
+      <Handle type="source" position={Position.Bottom} id="s" className="h-stack" />
+      {data.canDrag && (
+        <span className="drag-handle" title={t('dragHint')}>
+          <Icon name="grip" size={18} />
+          <span className="sr">{t('dragHint')}</span>
+        </span>
+      )}
+      <button className="card-main nodrag" onClick={() => select(id)}>
+        <span className="avatar">{p.vacant ? '+' : initials(p.name)}</span>
+        <span className="card-text">
+          <span className="name">
+            {p.vacant ? t('vacant') : p.name}
+            {data.pinned && <span className="chip pin">{t('myBranchChip')}</span>}
+          </span>
+          <span className="role">
+            {t(`role_${p.role}`)}
+            {p.role === 'apprentice' && !p.vacant && <span className="chip">APR</span>}
+            {p.vacant && <span className="chip">{t('openSpot')}</span>}
+          </span>
+        </span>
+        {!crew && <span className="count" aria-label={t('nPeople', { n: data.count })}>{data.count}</span>}
+      </button>
+      <div className="card-rows">
+        {data.layers.counts && !crew && !p.vacant && (
+          <div className="card-row">
+            {p.role === 'foreman' ? (
+              <>
+                <span className="num">JM {data.jm} : APR {data.apr}</span>
+                <SpanBadge n={data.count} />
+              </>
+            ) : (
+              <span className="num">{t('nPeople', { n: data.count })} · {t('nCrews', { n: data.crews })}</span>
+            )}
+          </div>
+        )}
+        {data.layers.alerts && (!p.vacant || p.role === 'foreman') && <div className="card-row"><AlertTally tally={data.tally} /></div>}
+        {data.layers.building && <div className="card-row"><BuildingDot color={data.bcolor} building={p.building} /></div>}
+        {data.layers.certs && !p.vacant && <div className="card-row"><CertSummary p={p} /></div>}
+      </div>
+      {!crew && (
+        <button className="collapse nodrag" disabled={!data.hasKids} onClick={() => toggle(id)}>
+          <Icon name={data.collapsed ? 'right' : 'down'} size={18} />
+          {!data.hasKids ? t('noOneBelow') : data.collapsed ? t('showN', { n: data.count }) : t('hideN', { n: data.count })}
+        </button>
+      )}
+      {data.dragN !== null && data.dragN > 0 && <span className="drag-badge">{t('plusPeople', { n: data.dragN })}</span>}
+    </div>
+  );
+});
+
+const nodeTypes = { card: Card };
+
+/** Codo simple: baja desde el foreman y entra por la izquierda de la tarjeta. */
+function ElbowEdge({ sourceX, sourceY, targetX, targetY }: EdgeProps) {
+  const r = Math.min(8, Math.abs(targetX - sourceX));
+  return <BaseEdge path={`M ${sourceX} ${sourceY} V ${targetY - r} Q ${sourceX} ${targetY} ${sourceX + r} ${targetY} H ${targetX}`} />;
+}
+const edgeTypes = { elbow: ElbowEdge };
+
+function Parallax() {
+  const grid = useRef<HTMLDivElement>(null);
+  const glow = useRef<HTMLDivElement>(null);
+  useOnViewportChange({
+    onChange: ({ x, y, zoom }) => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const cell = 56;
+      if (grid.current) grid.current.style.transform = `translate3d(${(x * 0.45) % cell}px, ${(y * 0.45) % cell}px, 0)`;
+      if (glow.current) glow.current.style.transform = `translate3d(${x * 0.14}px, ${y * 0.14}px, 0) scale(${1 + (zoom - 1) * 0.12})`;
+    },
+  });
+  return (
+    <div className="parallax" aria-hidden="true">
+      <div className="px-glow" ref={glow} />
+      <div className="px-grid" ref={grid} />
+    </div>
+  );
+}
+
+function Flow() {
+  const t = useT();
+  const mobile = useIsMobile();
+  const { people, tree, roll } = useModel();
+  const layers = useStore((s) => s.layers);
+  const collapsedArr = useStore((s) => s.collapsed);
+  const scopeId = useStore((s) => s.scopeId);
+  const focusId = useStore((s) => s.focusId);
+  const selectedId = useStore((s) => s.selectedId);
+  const pinnedId = useStore((s) => s.pinnedId);
+  const centerOn = useStore((s) => s.centerOn);
+  const movePerson = useStore((s) => s.movePerson);
+  const select = useStore((s) => s.select);
+  const rf = useReactFlow();
+  const [drag, setDrag] = useState<{ id: string; target: string | null; hit: string | null } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const coarse = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
+
+  const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
+  const lay = useMemo(() => computeLayout(tree, { collapsed, scopeId, layers }), [tree, collapsed, scopeId, layers]);
+  const branch = useMemo(() => (focusId ? branchSet(tree, focusId) : null), [tree, focusId]);
+  const buildings = useMemo(() => buildingsOf(people), [people]);
+
+  const built = useMemo<CardNode[]>(
+    () =>
+      lay.nodes.map((n) => {
+        const p = n.id === BENCH ? null : tree.byId.get(n.id)!;
+        const r = p && p.role === 'foreman' ? ratio(tree, p.id) : { jm: 0, apr: 0 };
+        return {
+          id: n.id,
+          type: 'card',
+          position: { x: n.x, y: n.y },
+          parentId: n.parent,
+          width: n.w,
+          height: n.h,
+          draggable: !coarse && !!p && p.role !== 'super',
+          dragHandle: '.drag-handle',
+          selectable: false,
+          zIndex: p && isCrew(p.role) ? 2 : 1,
+          data: {
+            person: p,
+            count: headcount(tree, n.id),
+            crews: p && !isCrew(p.role) ? descendants(tree, p.id).filter((x) => x.role === 'foreman').length : 0,
+            jm: r.jm,
+            apr: r.apr,
+            tally: roll.get(n.id),
+            layers,
+            bcolor: p ? buildingColor(buildings, p.building) : '',
+            dim: !!branch && !branch.has(n.id),
+            lift: !!branch && branch.has(n.id),
+            drop: false,
+            dragN: null,
+            collapsed: collapsed.has(n.id),
+            hasKids: kidsOf(tree, n.id).length > 0,
+            selected: selectedId === n.id,
+            pinned: pinnedId === n.id,
+            canDrag: !coarse && !!p && p.role !== 'super',
+          },
+        };
+      }),
+    [lay, tree, roll, layers, buildings, branch, collapsed, selectedId, pinnedId, coarse],
+  );
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<CardNode>([]);
+  useEffect(() => setNodes(built), [built, setNodes]);
+
+  // Resalta destino y anuncia cuánta gente viaja con la persona arrastrada.
+  const shown = useMemo(() => {
+    if (!drag) return nodes;
+    const n = headcount(tree, drag.id);
+    return nodes.map((x) =>
+      x.id === drag.target || x.id === drag.id ? { ...x, data: { ...x.data, drop: x.id === drag.target, dragN: x.id === drag.id ? n : null } } : x,
+    );
+  }, [nodes, drag, tree]);
+
+  const edges = useMemo<Edge[]>(
+    () =>
+      lay.edges.map((e) => {
+        const on = !!branch && branch.has(e.source) && branch.has(e.target);
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          sourceHandle: e.stack ? 's' : 'b',
+          targetHandle: e.stack ? 'l' : 't',
+          type: e.stack ? 'elbow' : 'smoothstep',
+          focusable: false,
+          selectable: false,
+          className: branch ? (on ? 'flow' : 'dim') : '',
+        };
+      }),
+    [lay, branch],
+  );
+
+  const onNodeDrag = useCallback(
+    (_: unknown, node: CardNode) => {
+      const person = tree.byId.get(node.id);
+      if (!person) return;
+      const cur = parentKey(tree.byId, person);
+      let target: string | null = null;
+      let hit: string | null = null;
+      for (const h of rf.getIntersectingNodes(node)) {
+        if (h.id === node.id) continue;
+        const res = resolveTarget(tree, person, h.id);
+        if (res && res !== cur) {
+          target = res;
+          hit = h.id;
+          break;
+        }
+      }
+      setDrag((d) => (d && d.id === node.id && d.target === target ? d : { id: node.id, target, hit }));
+    },
+    [tree, rf],
+  );
+
+  const onNodeDragStop = useCallback(
+    (_: unknown, node: CardNode) => {
+      const target = drag?.id === node.id ? drag.target : null;
+      setDrag(null);
+      setDragging(false);
+      if (target) movePerson(node.id, target);
+      else setNodes(built); // fuera de un destino válido: no cambia nada, vuelve a su lugar
+    },
+    [drag, movePerson, built, setNodes],
+  );
+
+  const layRef = useRef(lay);
+  layRef.current = lay;
+  const fit = useCallback(() => {
+    const ns = layRef.current.nodes;
+    const box = document.querySelector('.tree')?.getBoundingClientRect();
+    if (!mobile || !ns.length || !box) return void rf.fitView({ duration: 500, padding: 0.12, maxZoom: 1 });
+    // Móvil: la rama llena el ancho y se lee; hacia abajo se desliza con el dedo.
+    const minX = Math.min(...ns.map((n) => n.ax));
+    const maxX = Math.max(...ns.map((n) => n.ax + n.w));
+    const minY = Math.min(...ns.map((n) => n.ay));
+    const zoom = Math.max(0.45, Math.min(1.15, (box.width - 24) / (maxX - minX)));
+    void rf.setViewport({ x: (box.width - (maxX - minX) * zoom) / 2 - minX * zoom, y: 64 - minY * zoom, zoom }, { duration: 500 });
+  }, [rf, mobile]);
+  // Encadra de nuevo cuando cambia la rama visible, ya con los nodos nuevos en pantalla.
+  const needFit = useRef(true);
+  useEffect(() => {
+    needFit.current = true;
+  }, [scopeId]);
+  useEffect(() => {
+    if (!needFit.current || !nodes.length) return;
+    needFit.current = false;
+    setTimeout(fit, 80);
+  }, [nodes, fit]);
+
+  useEffect(() => {
+    if (!centerOn) return;
+    const id = setTimeout(() => {
+      const n = computeLayout(tree, { collapsed, scopeId, layers }).nodes.find((x) => x.id === centerOn.id);
+      if (n) rf.setCenter(n.ax + n.w / 2, n.ay + n.h / 2, { zoom: 1, duration: 600 });
+    }, 80);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centerOn]);
+
+  return (
+    <div className={'tree' + (dragging ? ' dragging' : '') + (branch ? ' focused' : '')}>
+      <Parallax />
+      <ReactFlow
+        nodes={shown}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange}
+        onNodeDragStart={() => setDragging(true)}
+        onNodeDrag={onNodeDrag}
+        onNodeDragStop={onNodeDragStop}
+        onPaneClick={() => select(null)}
+        nodesConnectable={false}
+        nodesFocusable={false}
+        edgesFocusable={false}
+        elementsSelectable={false}
+        deleteKeyCode={null}
+        minZoom={0.12}
+        maxZoom={1.6}
+        proOptions={{ hideAttribution: true }}
+        onlyRenderVisibleElements={people.length > 150}
+      >
+        {!mobile && (
+          <MiniMap
+            pannable
+            zoomable
+            ariaLabel={t('minimap')}
+            nodeColor={(n) => {
+              const p = (n.data as CardData).person;
+              return !p ? '#6b5a60' : p.role === 'super' ? '#850129' : p.role === 'gf' ? '#a3133b' : p.role === 'foreman' ? '#C21847' : '#8a787d';
+            }}
+            maskColor="rgba(15,10,12,.55)"
+          />
+        )}
+      </ReactFlow>
+      <div className="zoom-ctl">
+        <button className="btn" onClick={() => rf.zoomIn({ duration: 200 })}><Icon name="zoomIn" /> {t('zoomIn')}</button>
+        <button className="btn" onClick={() => rf.zoomOut({ duration: 200 })}><Icon name="zoomOut" /> {t('zoomOut')}</button>
+        <button className="btn" onClick={fit}><Icon name="fit" /> {t('fitAll')}</button>
+      </div>
+      {drag && (
+        <div className="drag-hint" role="status">
+          {drag.target ? t('dropOk', { name: drag.target === BENCH ? t('bench') : (tree.byId.get(drag.target)?.vacant ? t('vacant') : tree.byId.get(drag.target)?.name ?? '') }) : t('dropNone')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TreeView() {
+  return (
+    <ReactFlowProvider>
+      <Flow />
+    </ReactFlowProvider>
+  );
+}

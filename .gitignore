@@ -1,0 +1,14 @@
+node_modules
+dist
+dev-dist
+.vercel
+.env
+.env.*
+*.local
+.DS_Store
+*.log
+.claude
+
+# Copias sueltas de los logos (los buenos están en src/assets)
+/ae0ddafd-31b2-42b0-89bb-eede367f906f.png
+/cd3b3685-4f74-4764-a440-f29fa8ec0cff.png
