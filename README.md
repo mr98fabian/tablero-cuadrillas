@@ -93,3 +93,8 @@ Para pasar de IndexedDB a una API (p. ej. Railway) basta reescribir `src/lib/rep
 La URL pública solo contiene datos de ejemplo ficticios. La lista real vive únicamente en el IndexedDB del navegador donde se importe; nada se envía a un servidor.
 
 Los logos de MMR están en `src/assets/` (`mmr-logo-blanco.png` para el encabezado, `mmr-logo-color.png` para el póster).
+
+## Enlaces
+
+- Repositorio: https://github.com/mr98fabian/tablero-cuadrillas
+- Vercel: cada push a `main` publica en producción automáticamente.
