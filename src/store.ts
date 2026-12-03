@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { makeSampleData } from './data/sampleData';
 import { missingRequired } from './lib/alerts';
-import { buildTree, headcount, lastName, parentKey, pathTo } from './lib/counts';
+import { buildTree, firstSuper, headcount, lastName, parentKey, pathTo, superOf } from './lib/counts';
+import { ensureRoot } from './lib/migrate';
 import { tr, type Lang, type TKey } from './lib/i18n';
 import * as repo from './lib/repository';
 import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
@@ -144,7 +145,8 @@ export const useStore = create<State>((set, get) => {
         /* sin IndexedDB (modo privado): se trabaja en memoria */
       }
       const first = !people;
-      const list = people ?? makeSampleData();
+      // Datos de una versión anterior: se agrega la jefatura y se le cuelgan los supers sueltos.
+      const list = ensureRoot(people ?? makeSampleData());
       const tree = buildTree(list);
       const params = new URLSearchParams(location.search);
       const want = params.get('rama');
@@ -153,8 +155,8 @@ export const useStore = create<State>((set, get) => {
       // Teléfono: abre en una rama (la última vista, la fijada o la del primer super), nunca en "Todos" encogido.
       if (!scopeId && isMobile()) {
         const last = settings?.branch && (settings.branch === BENCH || tree.byId.has(settings.branch)) ? settings.branch : null;
-        const pinTop = pinned ? (pathTo(tree, pinned)[0]?.id ?? pinned) : null;
-        scopeId = last ?? pinTop ?? tree.kids.get(ROOT)?.[0]?.id ?? null;
+        const pinTop = pinned ? superOf(tree, pinned) : null;
+        scopeId = last ?? pinTop ?? firstSuper(tree);
       }
       set({
         ...settings,
@@ -189,7 +191,6 @@ export const useStore = create<State>((set, get) => {
         selectedId: id,
         focusId: id,
         view: 'tree',
-    orient: 'v',
         centerOn: { id, n: Date.now() },
       });
     },
@@ -212,7 +213,7 @@ export const useStore = create<State>((set, get) => {
       const list = active();
       const tree = buildTree(list);
       const p = tree.byId.get(id);
-      if (!p) return;
+      if (!p || p.role === 'jefatura' || (p.role === 'super' && target === BENCH)) return;
       const dest = target === BENCH ? null : tree.byId.get(target);
       if (target !== BENCH && !dest) return;
       if ((target === BENCH ? BENCH : dest!.id) === parentKey(tree.byId, p)) return;
@@ -269,7 +270,8 @@ export const useStore = create<State>((set, get) => {
       );
     },
 
-    replaceAll: (list, label, sample = false) => {
+    replaceAll: (raw, label, sample = false) => {
+      const list = ensureRoot(raw);
       const s = get();
       set({
         undoStack: [...s.undoStack.slice(-49), { people: s.people, draft: s.draft, isSample: s.isSample }],
@@ -280,12 +282,12 @@ export const useStore = create<State>((set, get) => {
         sheet: null,
         selectedId: null,
         focusId: null,
-        scopeId: isMobile() ? (buildTree(list).kids.get(ROOT)?.[0]?.id ?? null) : null,
+        scopeId: isMobile() ? firstSuper(buildTree(list)) : null,
         collapsed: [],
       });
     },
 
-    appendAll: (list, label) => commit([...active(), ...list], label, { sheet: null }),
+    appendAll: (list, label) => commit(ensureRoot([...active(), ...list]), label, { sheet: null }),
 
     startDraft: () => set({ draft: get().people, toast: { id: Date.now(), text: t('draftStarted'), undo: false } }),
 

@@ -52,7 +52,7 @@ export function BottomBar() {
   const { tree } = useModel();
   const selectedId = useStore((s) => s.selectedId);
   const sel = selectedId && selectedId !== BENCH ? tree.byId.get(selectedId) : undefined;
-  const move = () => set({ sheet: sel && sel.role !== 'super' ? { type: 'move', id: sel.id } : { type: 'search', forMove: true } });
+  const move = () => set({ sheet: sel && sel.role !== 'jefatura' ? { type: 'move', id: sel.id } : { type: 'search', forMove: true } });
   return (
     <nav className="bottom-bar" aria-label={t('actions')}>
       <button className="btn" onClick={() => set({ sheet: { type: 'search' } })}>

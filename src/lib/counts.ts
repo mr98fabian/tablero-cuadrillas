@@ -9,7 +9,7 @@ const rank = (p: Person) => (p.vacant ? 9 : p.role === 'apprentice' ? 2 : 1);
 
 /** Dónde cuelga cada persona. Nadie desaparece: sin jefe válido → Sin asignar. */
 export function parentKey(byId: Map<string, Person>, p: Person): string {
-  if (p.role === 'super') return ROOT;
+  if (PARENT_ROLE[p.role] === null) return ROOT;
   const par = p.parentId ? byId.get(p.parentId) : undefined;
   return par && par.role === PARENT_ROLE[p.role] ? par.id : BENCH;
 }
@@ -90,6 +90,8 @@ export function branchSet(t: Tree, id: string): Set<string> {
 
 /** Dado dónde se soltó, a quién le reportaría. null = destino no válido. */
 export function resolveTarget(t: Tree, person: Person, hitId: string): string | null {
+  // La jefatura no se mueve; un super solo cuelga de la jefatura (nunca va a Sin asignar).
+  if (person.role === 'jefatura') return null;
   if (hitId === BENCH) return person.role === 'super' ? null : BENCH;
   const want = PARENT_ROLE[person.role];
   if (!want) return null;
@@ -125,7 +127,25 @@ export const lastName = (name: string) => {
 export function gfScopeOf(t: Tree, id: string): string | null {
   const p = t.byId.get(id);
   if (!p) return null;
-  if (inBench(t, p) && p.role !== 'super') return BENCH;
+  if (inBench(t, p) && p.role !== 'jefatura') return BENCH;
   const chain = [...pathTo(t, id), p];
   return chain.find((x) => x.role === 'gf')?.id ?? chain[0]?.id ?? null;
+}
+
+/** Primer super de la jefatura (la rama con la que abre el teléfono). */
+export function firstSuper(t: Tree): string | null {
+  const heads = kidsOf(t, ROOT);
+  for (const h of heads) {
+    if (h.role === 'super') return h.id;
+    const s = kidsOf(t, h.id).find((k) => k.role === 'super');
+    if (s) return s.id;
+  }
+  return null;
+}
+
+/** El super de la rama donde vive alguien (o él mismo si es super). */
+export function superOf(t: Tree, id: string): string | null {
+  const p = t.byId.get(id);
+  if (!p) return null;
+  return [...pathTo(t, id), p].find((x) => x.role === 'super')?.id ?? null;
 }

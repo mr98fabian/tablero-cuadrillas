@@ -77,7 +77,10 @@ export function makeSampleData(): Person[] {
 
   // Supers y GF. Super C tiene un GF en cada edificio.
   const supBldg = ['301', '302', '301', '302'];
-  const supers = supBldg.map((b, k) => add('super', null, b, leader(k, [{ type: 'Licencia Master', expires: day(700 + k * 90) }])));
+  // Raíz: el único jefe de los supers. Solo nombre de pila; el título se llena después en su ficha.
+  const root: Person = { id: 'p-root', name: 'Héctor', role: 'jefatura', parentId: null, building: '', certs: [] };
+  people.push(root);
+  const supers = supBldg.map((b, k) => add('super', root.id, b, leader(k, [{ type: 'Licencia Master', expires: day(700 + k * 90) }])));
   const gfBldg = ['301', '301', '302', '302', '301', '302', '302', '302'];
   const gfs = gfBldg.map((b, g) => add('gf', supers[Math.floor(g / 2)]!.id, b, leader(g + 4, [{ type: 'Qualified Person', expires: null }])));
 

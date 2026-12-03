@@ -88,6 +88,7 @@ export const looksLikeHeader = (row: string[]) => {
 export function parseRole(raw: string): Role | null {
   const s = norm(raw);
   if (!s) return null;
+  if (/^(jefatura|leadership|director|gerente)/.test(s)) return 'jefatura';
   if (/^(super|superintendent|superintendente)/.test(s)) return 'super';
   if (/^(gf|general foreman|capataz general|general)/.test(s)) return 'gf';
   if (/^(foreman|fm|capataz|cabo)/.test(s)) return 'foreman';

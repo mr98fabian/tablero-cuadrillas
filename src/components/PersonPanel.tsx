@@ -76,7 +76,8 @@ export function PersonPanel() {
   const mine = alerts.filter((a) => a.personId === p.id);
   const buildings = buildingsOf(people);
   const pct = p.circuitsAssigned ? Math.round(((p.circuitsDone ?? 0) / p.circuitsAssigned) * 100) : 0;
-  const benched = inBench(tree, p) && p.role !== 'super';
+  const benched = inBench(tree, p) && p.role !== 'jefatura';
+  const head = p.role === 'jefatura';
   const close = () => set({ selectedId: null });
   const askDelete = () =>
     set({
@@ -100,6 +101,7 @@ export function PersonPanel() {
           {p.vacant ? <div className="pname">{t('vacant')}</div> : <InlineText big value={p.name} label={t('f_name')} onSave={(name) => update(p.id, { name })} />}
           <div className="p-meta">
             {t(`role_${p.role}`)}
+            {p.title ? ` · ${p.title}` : ''}
             {p.role === 'apprentice' && <span className="chip">APR</span>}
             {' · '}
             <BuildingDot color={buildingColor(buildings, p.building)} building={p.building} />
@@ -109,7 +111,7 @@ export function PersonPanel() {
       </div>
 
       <div className="panel-body">
-        {p.role !== 'super' && (
+        {!head && (
           <button className="btn primary big" data-autofocus onClick={() => set({ sheet: { type: 'move', id: p.id } })}>
             <Icon name="move" /> {t('moveTo')}
           </button>
@@ -165,7 +167,7 @@ export function PersonPanel() {
           </section>
         )}
 
-        {!p.vacant && (
+        {!p.vacant && !head && (
           <section>
             <h3>{t('certs')}</h3>
             {!p.certs.length && <St level="warn">{t('certsNone')}</St>}
@@ -203,12 +205,21 @@ export function PersonPanel() {
         <section>
           <h3>{t('editData')}</h3>
         <div className="fields">
-          <label>
-            <span>{t('f_role')}</span>
-            <select value={p.role} onChange={(e) => update(p.id, { role: e.target.value as Person['role'] })}>
-              {ROLES.map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
-            </select>
-          </label>
+          {!p.vacant && (
+            <label className="span2">
+              <span>{t('f_title')}</span>
+              <input defaultValue={p.title ?? ''} key={'t' + p.id + (p.title ?? '')} placeholder={t('titlePh')}
+                onBlur={(e) => e.target.value.trim() !== (p.title ?? '') && update(p.id, { title: e.target.value.trim() || undefined })} />
+            </label>
+          )}
+          {!head && (
+            <label>
+              <span>{t('f_role')}</span>
+              <select value={p.role} onChange={(e) => update(p.id, { role: e.target.value as Person['role'] })}>
+                {ROLES.filter((x) => x !== 'jefatura').map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             <span>{t('f_building')}</span>
             <input list="bldgs" defaultValue={p.building} key={p.id + p.building} onBlur={(e) => e.target.value.trim() !== p.building && update(p.id, { building: e.target.value.trim() })} />
@@ -248,14 +259,16 @@ export function PersonPanel() {
         </div>
 
         <div className="danger-zone">
-          {p.role !== 'super' && !benched && (
+          {p.role !== 'super' && !head && !benched && (
             <button className="btn" onClick={() => move(p.id, BENCH)}>
               <Icon name="users" /> {t('sendToBench')}
             </button>
           )}
-          <button className="btn danger" onClick={askDelete}>
-            <Icon name="trash" /> {p.vacant ? t('deleteVacant') : t('deletePerson')}
-          </button>
+          {!head && (
+            <button className="btn danger" onClick={askDelete}>
+              <Icon name="trash" /> {p.vacant ? t('deleteVacant') : t('deletePerson')}
+            </button>
+          )}
         </div>
       </div>
     </aside>

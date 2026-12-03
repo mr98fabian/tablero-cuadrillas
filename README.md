@@ -41,7 +41,7 @@ Columnas de la plantilla:
 |---|---|---|
 | `nombre` | Juan Pérez | Único dato obligatorio |
 | `apodo` | Juancho | Opcional; también se puede buscar por apodo |
-| `rol` | super, gf, foreman, journeyman, apprentice | También entiende "capataz", "aprendiz", "JM", "APR"… |
+| `rol` | jefatura, super, gf, foreman, journeyman, apprentice | También entiende "capataz", "aprendiz", "JM", "APR"… |
 | `reporta_a` | Pedro Ruiz | Nombre del jefe directo. Si no existe, la persona entra a **Sin asignar** |
 | `edificio` | 301 | Edificio o área |
 | `telefono` | 555-0100 | Nunca sale en el póster |
@@ -49,9 +49,16 @@ Columnas de la plantilla:
 
 **Respaldo:** Más → *Guardar respaldo* baja un `.json`; *Abrir respaldo* lo restaura (sirve para pasar la lista de un dispositivo a otro).
 
-## Imprimir el póster
+## Imprimir
 
-**Imprimir póster → Imprimir ahora** (2 toques). Sale lo que estás viendo (todo el proyecto o la rama elegida en las migas), con fecha, hora y un QR a la vista viva. No incluye teléfonos.
+**Imprimir póster** abre la hoja de impresión:
+
+- **Formato:** Árbol (por defecto, hoja horizontal) o Lista (por cuadrilla, hoja vertical).
+- **Alcance:** Toda la gente, Un Super o Un Foreman. Viene preseleccionada la rama que estás viendo.
+- **Árbol + Toda la gente:** hoja 1 = resumen (jefatura y supers con conteos); después una sección por super, cada una en hoja nueva; al final Sin asignar.
+- **Árbol + Un Super:** su árbol completo; ningún bloque de foreman se parte entre hojas.
+- **Árbol + Un Foreman:** su cuadrilla en una hoja.
+- Siempre con fecha, hora y QR a la vista viva. **Nunca salen teléfonos.** Con un borrador abierto se imprime el borrador, marcado como tal.
 
 ## Cómo se usa
 
