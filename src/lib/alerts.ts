@@ -40,7 +40,7 @@ const isCpr = (s: string) => /cpr|rcp/i.test(s);
 
 /** Lo mínimo para trabajar en el sitio: badge y OSHA vigentes. */
 export function missingRequired(p: Person, now = Date.now()): string[] {
-  if (p.vacant || p.role === 'super' || p.role === 'gf') return [];
+  if (p.vacant || p.role === 'jefatura' || p.role === 'super' || p.role === 'gf') return [];
   const out: string[] = [];
   if (!hasValid(p, isBadge, now)) out.push('Badge de sitio');
   if (!hasValid(p, isOsha, now)) out.push('OSHA 10/30');
@@ -66,7 +66,8 @@ export function computeAlerts(t: Tree, now = Date.now()): Alert[] {
       if (!p.vacant && a >= BEHIND_MIN_CIRCUITS && (p.circuitsDone ?? 0) / a < 0.5)
         out.push({ key: `behind:${p.id}`, personId: p.id, level: 'warn', kind: 'behind', n: Math.round(((p.circuitsDone ?? 0) / a) * 100) });
     }
-    if (p.vacant) continue;
+    // La jefatura no lleva alertas (ni de tamaño ni de certificaciones).
+    if (p.vacant || p.role === 'jefatura') continue;
     for (const c of p.certs) {
       const s = certStatus(c, now);
       if (s.days !== null && s.days < 0)

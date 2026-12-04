@@ -272,6 +272,19 @@ button.crumb:hover { background: var(--surface2); }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 8px rgba(0, 0, 0, 0.45), 0 26px 46px -14px rgba(133, 1, 41, 0.85), 0 40px 60px -30px rgba(0, 0, 0, 0.9);
 }
 .card.r-super.lift { --s: 1.06; }
+/* Jefatura: lo más alto de la rampa (maroon más oscuro, máxima elevación). */
+.card.r-jefatura {
+  --s: 1.05; color: #fff; border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: linear-gradient(180deg, #6e0222 0%, #4d0018 60%, #33000f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 6px 12px rgba(0, 0, 0, 0.5), 0 34px 60px -14px rgba(133, 1, 41, 0.95), 0 54px 80px -34px rgba(0, 0, 0, 0.95);
+}
+.card.r-jefatura.lift { --s: 1.08; }
+.card.r-jefatura .role, .card.r-jefatura .st { color: rgba(255, 255, 255, 0.9); }
+.card.r-jefatura .avatar { background: rgba(0, 0, 0, 0.35); border-color: rgba(255, 255, 255, 0.45); color: #fff; }
+.card.r-jefatura .drag-handle { color: rgba(255, 255, 255, 0.8); }
+.avatar.r-jefatura { background: #4d0018; color: #fff; border: 2px solid #fff; }
+.lsec.head-sec { border-top-color: #4d0018; background: linear-gradient(180deg, #3a0614, var(--surface)); }
+.fields .span2 { grid-column: 1 / -1; }
 .card.r-super .role, .card.r-gf .role { color: rgba(255, 255, 255, 0.88); }
 .card.r-super .st, .card.r-gf .st { color: #fff; }
 .card.r-super .avatar, .card.r-gf .avatar { background: rgba(0, 0, 0, 0.3); border-color: rgba(255, 255, 255, 0.35); color: #fff; }
@@ -297,6 +310,9 @@ button.crumb:hover { background: var(--surface2); }
 [data-theme='sun'] .card.r-foreman { border-top: 6px solid var(--brand); }
 [data-theme='sun'] .card.r-super { background: #850129; border-color: #850129; }
 [data-theme='sun'] .card.r-gf { background: #4a0a20; border-color: #4a0a20; }
+[data-theme='sun'] .card.r-jefatura { background: #33000f; border: 3px double #fff; outline: 2px solid #33000f; }
+[data-theme='sun'] .card.r-jefatura .collapse { background: rgba(0, 0, 0, 0.3); border-top-color: rgba(255, 255, 255, 0.4); }
+[data-theme='sun'] .lsec.head-sec { background: var(--surface); }
 [data-theme='sun'] .card.r-apprentice { border: 2px dashed var(--line); }
 [data-theme='sun'] .card.vacant, [data-theme='sun'] .card.r-bench { background: var(--surface2); border: 2px dotted var(--line); }
 [data-theme='sun'] .card.dim { opacity: 0.5; }
@@ -458,6 +474,7 @@ ul.certs .btn { grid-row: 1 / span 2; grid-column: 2; }
 
 /* ───────── Póster (siempre claro) ───────── */
 .poster-preview { border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 56vh; background: #fff; }
+.poster-preview .poster { min-width: 0; }
 .poster { background: #fff; color: #111; padding: 24px; font-family: 'Archivo Variable', system-ui, sans-serif; min-width: 640px; }
 .poster-head { display: flex; align-items: center; gap: 20px; padding-bottom: 14px; border-bottom: 4px solid #850129; }
 .poster-head > img { height: 64px; width: auto; margin: 6px; }
@@ -480,6 +497,59 @@ ul.certs .btn { grid-row: 1 / span 2; grid-column: 2; }
 .poster em { font-style: normal; font-weight: 700; font-size: 12px; }
 .poster-bench { columns: 3; margin-top: 8px; }
 .poster-print { display: none; }
+
+/* Hoja de imprimir: selectores grandes */
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.choice.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choice .btn { white-space: normal; text-align: center; line-height: 1.15; min-height: 58px; }
+.pick { display: grid; gap: 4px; margin-top: 8px; }
+.pick > span { font-size: 14px; font-weight: 600; color: var(--text2); }
+.pick select { min-height: 56px; font-size: 17px; }
+
+/* Árbol imprimible: legible en blanco y negro (rol en texto + borde distinto por nivel) */
+.pdoc { background: #fff; color: #111; padding: 18px; font-family: 'Archivo Variable', system-ui, sans-serif; }
+.pdraft { border: 3px solid #000; padding: 6px 10px; margin-bottom: 8px; font-weight: 900; letter-spacing: 0.06em; color: #111;
+  background: repeating-linear-gradient(135deg, #ffe9b8 0 10px, #fff 10px 20px); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.psec { font-size: 18px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; color: #111; border-bottom: 3px solid #850129; margin: 14px 0 14px; padding-bottom: 4px; }
+.ppath { font-size: 14px; font-weight: 700; margin: 12px 0; text-align: center; }
+.pfoot { margin-top: 18px; font-size: 14px; font-weight: 700; text-align: center; }
+.pfit { display: flex; justify-content: center; }
+.ptree, .ptree ul { display: flex; justify-content: center; list-style: none; margin: 0; padding: 0; }
+.ptree ul { position: relative; padding-top: 16px; }
+.ptree li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 16px 4px 0; }
+.ptree li::before, .ptree li::after { content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: 16px; border-top: 1.5px solid #222; }
+.ptree li::after { right: auto; left: 50%; border-left: 1.5px solid #222; }
+.ptree li:only-child::before, .ptree li:only-child::after { display: none; }
+.ptree li:only-child { padding-top: 0; }
+.ptree li:first-child::before, .ptree li:last-child::after { border: 0 none; }
+.ptree li:last-child::before { border-right: 1.5px solid #222; }
+.ptree ul::before { content: ''; position: absolute; top: 0; left: 50%; height: 16px; border-left: 1.5px solid #222; }
+.pbox { display: grid; gap: 1px; min-width: 140px; max-width: 220px; padding: 6px 10px; background: #fff; color: #111; text-align: center; border: 1.5px solid #111; break-inside: avoid; }
+.pbox .pn { font-size: 13px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
+.pbox .pr { font-size: 11px; font-weight: 600; color: #333; }
+.pbox .pc { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pbox.l-jefatura { border: 5px double #000; background: #4d0018; color: #fff; min-width: 220px; }
+.pbox.l-super { border: 3px solid #000; background: #850129; color: #fff; }
+.pbox.l-jefatura .pr, .pbox.l-jefatura .pc, .pbox.l-super .pr, .pbox.l-super .pc { color: #fff; }
+.pbox.l-gf { border: 2px solid #000; border-top: 6px solid #850129; }
+.pbox.l-foreman { border: 1.5px solid #000; border-top: 5px solid #c21847; max-width: none; width: 100%; }
+.pbox.vac { border-style: dotted; font-style: italic; }
+.pbox.l-jefatura, .pbox.l-super, .pbox.l-gf, .pbox.l-foreman { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pfore { width: 176px; display: grid; break-inside: avoid; }
+.pfore.wide { width: 440px; }
+.pcrew { list-style: none; margin: 0; padding: 0; border: 1.5px solid #000; border-top: 0; text-align: left; }
+.pcrew li { display: flex; justify-content: space-between; gap: 6px; padding: 2px 8px; font-size: 12px; border-top: 1px solid #bbb; }
+.pcrew li span { overflow-wrap: anywhere; }
+.pcrew li.vac { font-style: italic; color: #555; }
+.pcrew em { font-style: normal; font-weight: 800; font-size: 11px; flex: none; }
+.pfore.wide .pbox .pn { font-size: 18px; }
+.pfore.wide .pcrew li { font-size: 15px; padding: 5px 10px; }
+@media screen { .ppage.brk { border-top: 2px dashed #999; margin-top: 26px; padding-top: 10px; } }
+/* La cuadrilla dentro del bloque del foreman es una lista, no más ramas del árbol. */
+.ptree ul.pcrew { display: block; padding: 0; }
+.ptree ul.pcrew::before { display: none; }
+.ptree ul.pcrew > li { display: flex; flex-direction: row; align-items: baseline; padding: 2px 8px; }
+.ptree ul.pcrew > li::before, .ptree ul.pcrew > li::after { display: none; }
 .poster.h .poster-gf { display: grid; grid-template-columns: 190px 1fr; gap: 10px; align-items: start; }
 .poster.h .poster-gf h2 { padding: 10px; align-self: stretch; }
 .poster.h .poster-gf h2 small { display: block; }
@@ -490,7 +560,9 @@ ul.certs .btn { grid-row: 1 / span 2; grid-column: 2; }
   html, body { background: #fff !important; height: auto; }
   #root { display: none !important; }
   .poster-print { display: block; }
-  .poster { padding: 0; min-width: 0; }
+  .poster, .pdoc { padding: 0; min-width: 0; }
+  .poster-print .poster, .poster-print .pdoc { width: auto !important; }
+  .ppage.brk { break-before: page; }
   .poster-gf h2, .poster-head, .poster-crew { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 

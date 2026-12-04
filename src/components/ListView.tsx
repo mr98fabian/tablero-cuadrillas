@@ -1,5 +1,5 @@
 import { headcount, kidsOf, pathTo } from '../lib/counts';
-import { BENCH, type Person } from '../lib/types';
+import { BENCH, ROOT, type Person } from '../lib/types';
 import { useStore, useT } from '../store';
 import { AlertTally, SpanBadge } from './Badges';
 import { useModel } from './hooks';
@@ -65,6 +65,21 @@ export function ListView() {
 
   return (
     <div className="listview">
+      {scopeId !== BENCH &&
+        kidsOf(tree, ROOT)
+          .filter((h) => h.role === 'jefatura')
+          .map((h) => (
+            <section key={h.id} className="lsec head-sec">
+              <button className="lsec-title" onClick={() => select(h.id)}>
+                <Icon name="users" />
+                <span>
+                  <span className="name">{h.name}</span>
+                  <span className="meta">{t('role_jefatura')}{h.title ? ` · ${h.title}` : ''} · {t('nSupers', { n: kidsOf(tree, h.id).length })}</span>
+                </span>
+                <span className="count">{headcount(tree, h.id)}</span>
+              </button>
+            </section>
+          ))}
       {foremen.map((f) => {
         const gf = pathTo(tree, f.id).pop();
         const sub = [gf ? `GF ${gf.name}` : t('bench'), f.building ? `${t('bldg')} ${f.building}` : ''].filter(Boolean).join(' · ');

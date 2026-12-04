@@ -12,6 +12,8 @@ export interface LNode {
   parent?: string;
   /** Teléfono: carril (un super por carril) al que pertenece. */
   lane?: number;
+  /** Teléfono: tarjeta de jefatura, arriba de los carriles. */
+  head?: boolean;
   /** Posición absoluta en el lienzo. */
   ax: number;
   ay: number;
@@ -33,12 +35,12 @@ export const BENCH_H = 84;
 /** Tamaño de tarjeta según nivel y capas activas. */
 export function cardSize(p: Person, layers: Layers) {
   const crew = isCrew(p.role);
-  const w = p.role === 'super' ? 280 : crew ? 240 : 264;
+  const w = p.role === 'super' || p.role === 'jefatura' ? 280 : crew ? 240 : 264;
   let rows = 0;
   if (!p.vacant) {
     if (layers.counts && !crew) rows++;
     if (layers.alerts) rows++;
-    if (layers.certs) rows++;
+    if (layers.certs && p.role !== 'jefatura') rows++;
   } else if (layers.alerts && p.role === 'foreman') rows++;
   if (layers.building) rows++;
   const base = crew ? 64 : 116;
@@ -132,13 +134,22 @@ function laneLayout(t: Tree, opts: { collapsed: Set<string>; layers: Layers }) {
   const nodes: LNode[] = [];
   const edges: LEdge[] = [];
   let lane = 0;
-  const run = (rootId: string, root: { h: number } | null, kids: () => Person[]) => {
+  // Jefatura arriba (sobre el primer carril); los supers en fila debajo, un carril cada uno.
+  const heads = kidsOf(t, ROOT);
+  let top = 0;
+  heads.forEach((h, i) => {
+    const s = cardSize(h, layers);
+    const x = i * (LANE_W + LANE_GAP);
+    nodes.push({ id: h.id, x, y: 0, w: LANE_W, h: s.h, ax: x, ay: 0, head: true });
+    top = Math.max(top, s.h + 40);
+  });
+  const run = (rootId: string, root: { h: number } | null, kids: () => Person[], head: string | null) => {
     const x0 = lane * (LANE_W + LANE_GAP);
-    let y = 0;
-    const put = (id: string, depth: number, h: number, parent: string | null) => {
+    let y = top;
+    const put = (id: string, depth: number, h: number, parent: string | null, stack = true) => {
       const x = x0 + STEP * depth;
       nodes.push({ id, x, y, w: LANE_W - STEP * depth, h, ax: x, ay: y, lane });
-      if (parent) edges.push({ id: `${parent}>${id}`, source: parent, target: id, stack: true });
+      if (parent) edges.push({ id: `${parent}>${id}`, source: parent, target: id, stack });
       y += h + LANE_GAP_Y;
     };
     const walk = (p: Person, depth: number, parent: string | null) => {
@@ -148,11 +159,18 @@ function laneLayout(t: Tree, opts: { collapsed: Set<string>; layers: Layers }) {
     if (root) {
       put(rootId, 0, root.h, null);
       if (!collapsed.has(rootId)) for (const k of kids()) walk(k, 1, rootId);
-    } else walk(t.byId.get(rootId)!, 0, null);
+    } else {
+      const p = t.byId.get(rootId)!;
+      put(p.id, 0, cardSize(p, layers).h, head, false);
+      if (!collapsed.has(p.id)) for (const k of kidsOf(t, p.id)) walk(k, 1, p.id);
+    }
     lane++;
   };
-  for (const s of kidsOf(t, ROOT)) run(s.id, null, () => []);
-  if (kidsOf(t, BENCH).length) run(BENCH, { h: BENCH_H }, () => kidsOf(t, BENCH));
+  for (const h of heads) {
+    if (h.role !== 'jefatura') run(h.id, null, () => [], null);
+    else if (!collapsed.has(h.id)) for (const sup of kidsOf(t, h.id)) run(sup.id, null, () => [], h.id);
+  }
+  if (kidsOf(t, BENCH).length) run(BENCH, { h: BENCH_H }, () => kidsOf(t, BENCH), null);
   return { nodes, edges };
 }
 
@@ -177,7 +195,7 @@ function rowLayout(t: Tree, opts: { collapsed: Set<string>; layers: Layers }) {
     nodes.push({ id, x, y, w: s.w, h: s.h, ax: x, ay: y, lane });
     if (parent) edges.push({ id: `${parent}>${id}`, source: parent, target: id, stack: false });
     let cy = y;
-    if (!collapsed.has(id)) for (const k of kidsOf(t, id)) cy = walk(k.id, k, Math.min(depth + 1, 3), id, cy);
+    if (!collapsed.has(id)) for (const k of kidsOf(t, id)) cy = walk(k.id, k, depth + 1, id, cy);
     return Math.max(y + s.h + ROW_GAP, cy);
   };
   let y = 0;

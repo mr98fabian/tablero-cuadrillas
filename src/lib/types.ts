@@ -1,4 +1,4 @@
-export type Role = 'super' | 'gf' | 'foreman' | 'journeyman' | 'apprentice';
+export type Role = 'jefatura' | 'super' | 'gf' | 'foreman' | 'journeyman' | 'apprentice';
 
 export interface Cert {
   type: string;
@@ -11,6 +11,8 @@ export interface Person {
   name: string;
   nickname?: string;
   role: Role;
+  /** Título del puesto (texto libre). Vacío hasta que se sepa. */
+  title?: string;
   parentId: string | null;
   building: string;
   phone?: string;
@@ -32,10 +34,11 @@ export interface Layers {
 export const BENCH = '__bench__';
 export const ROOT = '__root__';
 
-export const ROLES: Role[] = ['super', 'gf', 'foreman', 'journeyman', 'apprentice'];
+export const ROLES: Role[] = ['jefatura', 'super', 'gf', 'foreman', 'journeyman', 'apprentice'];
 
 export const PARENT_ROLE: Record<Role, Role | null> = {
-  super: null,
+  jefatura: null,
+  super: 'jefatura',
   gf: 'super',
   foreman: 'gf',
   journeyman: 'foreman',

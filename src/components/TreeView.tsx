@@ -96,6 +96,7 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
           </span>
           <span className="role">
             {t(`role_${p.role}`)}
+            {p.title ? ` · ${p.title}` : ''}
             {p.role === 'apprentice' && !p.vacant && <span className="chip">APR</span>}
             {p.vacant && <span className="chip">{t('openSpot')}</span>}
           </span>
@@ -117,7 +118,7 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
         )}
         {data.layers.alerts && (!p.vacant || p.role === 'foreman') && <div className="card-row"><AlertTally tally={data.tally} /></div>}
         {data.layers.building && <div className="card-row"><BuildingDot color={data.bcolor} building={p.building} /></div>}
-        {data.layers.certs && !p.vacant && <div className="card-row"><CertSummary p={p} /></div>}
+        {data.layers.certs && !p.vacant && p.role !== 'jefatura' && <div className="card-row"><CertSummary p={p} /></div>}
       </div>
       {!crew && (
         <button className="collapse nodrag" disabled={!data.hasKids} aria-expanded={data.hasKids ? !data.collapsed : undefined} onClick={() => toggle(id)}>
@@ -134,12 +135,12 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
 function tapCard(id: string, role: Person['role']) {
   const s = useStore.getState();
   s.select(id);
-  if ((role === 'super' || role === 'gf') && (s.orient === 'h' || window.matchMedia(PHONE).matches)) s.set({ scopeId: id });
+  if ((role === 'jefatura' || role === 'super' || role === 'gf') && (s.orient === 'h' || window.matchMedia(PHONE).matches)) s.set({ scopeId: id });
 }
 
 const nodeTypes = { card: Card };
 
-type CamNode = { id: string; ax: number; ay: number; w: number; lane?: number };
+type CamNode = { id: string; ax: number; ay: number; w: number; lane?: number; head?: boolean };
 /**
  * Teléfono: el carril del objetivo ocupa ~86 % del ancho (se asoma el siguiente super),
  * a escala legible; el objetivo queda arriba, a `top` px del borde.
@@ -150,7 +151,11 @@ function laneCam(ns: CamNode[], id: string | null, width: number, top = 16) {
   const minX = Math.min(...lane.map((x) => x.ax));
   const maxX = Math.max(...lane.map((x) => x.ax + x.w));
   const zoom = Math.max(1, Math.min(2, (width * 0.86) / (maxX - minX)));
-  return { x: 12 - minX * zoom, y: top - n.ay * zoom, zoom };
+  // Si el objetivo es el super de arriba del carril y la jefatura está encima, se ve también la jefatura.
+  const laneTop = Math.min(...lane.map((x) => x.ay));
+  const heads = ns.filter((x) => x.head && x.ax < maxX && x.ax + x.w > minX);
+  const anchor = n.ay === laneTop && heads.length ? Math.min(...heads.map((h) => h.ay)) : n.ay;
+  return { x: 12 - minX * zoom, y: top - anchor * zoom, zoom };
 }
 /**
  * Horizontal: el objetivo arriba a la izquierda a escala real (tarjetas de 64 px o más),
@@ -234,7 +239,7 @@ function Flow() {
           parentId: n.parent,
           width: n.w,
           height: n.h,
-          draggable: !mobile && !!p && p.role !== 'super',
+          draggable: !mobile && !!p && p.role !== 'super' && p.role !== 'jefatura',
           dragHandle: '.drag-handle',
           selectable: false,
           zIndex: p && isCrew(p.role) ? 2 : 1,
@@ -255,7 +260,7 @@ function Flow() {
             hasKids: kidsOf(tree, n.id).length > 0,
             selected: selectedId === n.id,
             pinned: pinnedId === n.id,
-            canDrag: !mobile && !!p && p.role !== 'super',
+            canDrag: !mobile && !!p && p.role !== 'super' && p.role !== 'jefatura',
           },
         };
       }),
@@ -410,7 +415,7 @@ function Flow() {
             ariaLabel={t('minimap')}
             nodeColor={(n) => {
               const p = (n.data as CardData).person;
-              return !p ? '#6b5a60' : p.role === 'super' ? '#850129' : p.role === 'gf' ? '#a3133b' : p.role === 'foreman' ? '#C21847' : '#8a787d';
+              return !p ? '#6b5a60' : p.role === 'jefatura' ? '#4d0018' : p.role === 'super' ? '#850129' : p.role === 'gf' ? '#a3133b' : p.role === 'foreman' ? '#C21847' : '#8a787d';
             }}
             maskColor="rgba(15,10,12,.55)"
           />

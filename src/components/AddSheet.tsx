@@ -27,7 +27,7 @@ export function AddSheet({ parentId }: { parentId?: string }) {
     return isCrew(p.role) ? (pathTo(tree, p.id).pop() ?? null) : p;
   })();
   const scopeBuilding = scopeId && scopeId !== BENCH ? (tree.byId.get(scopeId)?.building ?? '') : '';
-  const childRole = (r?: Role): Role => (r === 'super' ? 'gf' : r === 'gf' ? 'foreman' : 'journeyman');
+  const childRole = (r?: Role): Role => (r === 'jefatura' ? 'super' : r === 'super' ? 'gf' : r === 'gf' ? 'foreman' : 'journeyman');
 
   const [name, setName] = useState('');
   const [many, setMany] = useState(false);
@@ -38,7 +38,8 @@ export function AddSheet({ parentId }: { parentId?: string }) {
   const voice = useVoice(lang, onVoice);
 
   const bosses = [...tree.byId.values()].filter((x) => x.role === PARENT_ROLE[role]).sort((a, b) => a.name.localeCompare(b.name));
-  const bossOk = bosses.some((b) => b.id === boss) ? boss : '';
+  // Un super nuevo cuelga de la jefatura aunque no se elija (no existe super en Sin asignar).
+  const bossOk = bosses.some((b) => b.id === boss) ? boss : role === 'super' ? (bosses[0]?.id ?? '') : '';
   const names = (many ? name.split('\n') : [name.replace(/\n/g, ' ')]).map((x) => x.trim()).filter(Boolean);
   const save = () => {
     if (!names.length) return;
@@ -81,10 +82,10 @@ export function AddSheet({ parentId }: { parentId?: string }) {
         <label>
           <span>{t('f_role')}</span>
           <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {ROLES.map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
+            {ROLES.filter((x) => x !== 'jefatura').map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
           </select>
         </label>
-        {role !== 'super' && (
+        {role !== 'jefatura' && (
           <label>
             <span>{t('f_boss')}</span>
             <select value={bossOk} onChange={(e) => { setBoss(e.target.value); const b = tree.byId.get(e.target.value); if (b?.building) setBuilding(b.building); }}>

@@ -100,7 +100,7 @@ export function MoveSheet({ id }: { id: string }) {
         );
       })}
       {!data.all.length && <p className="empty-note">{t('noTargets', { role: t(`role_${p.role}`) })}</p>}
-      {data.cur !== BENCH && (
+      {data.cur !== BENCH && p.role !== 'super' && p.role !== 'jefatura' && (
         <section className="spaced">
           <div className="targets">
             <button className="target ghosty" onClick={() => move(p.id, BENCH)}>
