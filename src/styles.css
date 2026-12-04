@@ -539,7 +539,6 @@ ul.certs .btn { grid-row: 1 / span 2; grid-column: 2; }
 .pbox.l-foreman { border: 1.5px solid #000; border-top: 5px solid #c21847; max-width: none; width: 100%; }
 .pbox.vac { border-style: dotted; font-style: italic; }
 .pbox.l-jefatura, .pbox.l-super, .pbox.l-gf, .pbox.l-foreman { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.pfore { display: grid; break-inside: avoid; }
 .pfore.wide { width: 440px; }
 .pcrew { list-style: none; margin: 0; padding: 0; border: 1.5px solid #000; border-top: 0; text-align: left; }
 .pcrew li { display: flex; justify-content: space-between; gap: 6px; padding: 2px 8px; font-size: 12px; border-top: 1px solid #bbb; }
@@ -547,34 +546,33 @@ ul.certs .btn { grid-row: 1 / span 2; grid-column: 2; }
 .pcrew li.vac { font-style: italic; color: #555; }
 .pcrew em { font-style: normal; font-weight: 800; font-size: 11px; flex: none; }
 .pfore.wide .pbox .pn { font-size: 18px; }
-.pfore.wide .pcrew li { font-size: 15px; padding: 5px 10px; }
+.pfore.wide .pcrew li { font-size: 15px; padding: calc(5px + var(--rp, 0px) / 2) 10px; }
 @media screen { .ppage.brk { border-top: 2px dashed #999; margin-top: 26px; padding-top: 10px; } }
-/* Árbol vertical ("peine"): jefe a lo ancho, subordinados en filas; espina a la izquierda, barra por fila. */
-.proot { display: grid; }
-.pbox.pfull { max-width: none; width: 100%; min-width: 0; }
-.comb { padding-left: 14px; }
-.crow { position: relative; display: grid; gap: 8px; padding-top: 12px; margin-top: 8px; }
-.crow::before { content: ''; position: absolute; left: -8px; top: -8px; bottom: 0; border-left: 1.5px solid #222; }
-.crow.last::before { bottom: auto; height: 8px; }
-.crow::after { content: ''; position: absolute; left: -8px; top: 0; right: var(--bus); border-top: 1.5px solid #222; }
-.ccell { position: relative; min-width: 0; display: grid; align-content: start; }
-.ccell::before { content: ''; position: absolute; left: 50%; top: -12px; height: 12px; border-left: 1.5px solid #222; }
-.ccell.leaf, .pfore { break-inside: avoid; page-break-inside: avoid; }
-.ccell > .pbox.l-gf { break-after: avoid; page-break-after: avoid; }
-.pfore { width: auto; }
-.pfore.wide { width: 460px; }
-.pfore.roomy .pbox .pn { font-size: 15px; }
-.pfore.roomy .pcrew li { font-size: 14px; padding: 3px 10px; }
-.proot.summary .pbox .pn { font-size: 16px; }
-.proot.summary .pbox .pr, .proot.summary .pbox .pc { font-size: 12.5px; }
-.proot.summary .pbox { padding: 10px 12px; }
-.proot > .pbox.pfull { padding: 8px 12px; }
-.proot > .pbox.pfull .pn { font-size: 16px; }
+/* Árbol impreso: una hoja horizontal por página, árbol de arriba hacia abajo escalado para llenarla. */
+.pmeasure { position: fixed; left: -30000px; top: 0; visibility: hidden; pointer-events: none; }
+.tpage { display: flex; flex-direction: column; }
+.tfit { display: flex; justify-content: center; align-items: flex-start; flex: 1; }
+.tnat { width: max-content; }
+.pfore { display: grid; width: var(--fw, 150px); break-inside: avoid; page-break-inside: avoid; }
+.pfore.wide { width: var(--fw, 300px); }
+.pbox.pleaf { width: var(--fw, 150px); max-width: none; min-width: 0; }
+.tpage.k-foreman .ppath { margin-top: 0; }
+@media screen {
+  /* En pantalla cada hoja se ve como hoja, para notar cuánto se llena. */
+  .ptdoc:not(.nat) .tpage { min-height: 718px; }
+  .ptdoc:not(.nat) .tpage + .tpage { border-top: 2px dashed #999; margin-top: 18px; padding-top: 10px; }
+}
+.ptdoc .ptree ul { padding-top: calc(16px + var(--lg, 0px)); }
+.ptdoc .ptree ul::before { height: calc(16px + var(--lg, 0px)); }
+@media print {
+  .pmeasure { display: none !important; }
+  .ptdoc .tpage + .tpage { break-before: page; page-break-before: always; }
+}
 
 /* La cuadrilla dentro del bloque del foreman es una lista, no más ramas del árbol. */
 .ptree ul.pcrew { display: block; padding: 0; }
 .ptree ul.pcrew::before { display: none; }
-.ptree ul.pcrew > li { display: flex; flex-direction: row; align-items: baseline; padding: 2px 8px; }
+.ptree ul.pcrew > li { display: flex; flex-direction: row; align-items: center; padding: calc(2px + var(--rp, 0px) / 2) 8px; }
 .ptree ul.pcrew > li::before, .ptree ul.pcrew > li::after { display: none; }
 .poster.h .poster-gf { display: grid; grid-template-columns: 190px 1fr; gap: 10px; align-items: start; }
 .poster.h .poster-gf h2 { padding: 10px; align-self: stretch; }
