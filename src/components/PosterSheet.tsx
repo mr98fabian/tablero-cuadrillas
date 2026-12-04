@@ -13,10 +13,11 @@ type Format = 'list' | 'tree';
 type Scope = { kind: 'all' } | { kind: 'super'; id: string } | { kind: 'foreman'; id: string };
 type T = ReturnType<typeof useT>;
 
-/** Ancho del documento en pantalla y en papel (carta horizontal menos márgenes ≈ 990 px). */
-const TREE_W = 990;
+/** Ancho útil de una hoja carta vertical menos márgenes de 10 mm ≈ 740 px (en papel se ajusta solo). */
+const TREE_W = 740;
 const LIST_W = 760;
-const LEAF_W = 188; // bloque de foreman (176) + separación
+const COMB_PAD = 14; // sangría donde corre la línea vertical del "peine"
+const GAP = 8;
 
 const nm = (t: T, p: Person) => (p.vacant ? t('vacant') : p.name);
 
@@ -48,7 +49,7 @@ function PrintHeader({ label, qr, url }: { label: string; qr: string; url: strin
           <div className="qr">
             <img src={qr} alt={t('qrAlt')} />
             <span>{t('qrCaption')}</span>
-            <span className="url">{url}</span>
+            <span className="url">{url.split(/(?<=[/?=&])/).map((part, i) => <span key={i}>{part}<wbr /></span>)}</span>
           </div>
         )}
       </div>
@@ -115,11 +116,11 @@ function ListDoc({ scope, header }: { scope: Scope; header: ReactNode }) {
 }
 
 /* ───────── Árbol imprimible ───────── */
-function PBox({ p, extra }: { p: Person; extra?: ReactNode }) {
+function PBox({ p, extra, full }: { p: Person; extra?: ReactNode; full?: boolean }) {
   const t = useT();
   const { tree } = useModel();
   return (
-    <div className={'pbox l-' + p.role + (p.vacant ? ' vac' : '')}>
+    <div className={'pbox l-' + p.role + (p.vacant ? ' vac' : '') + (full ? ' pfull' : '')}>
       <b className="pn">{nm(t, p)}</b>
       <span className="pr">
         {t(`role_${p.role}`)}
@@ -133,14 +134,14 @@ function PBox({ p, extra }: { p: Person; extra?: ReactNode }) {
 }
 
 /** Foreman y su cuadrilla en un solo bloque que nunca se parte entre páginas. */
-function ForemanBlock({ f, wide }: { f: Person; wide?: boolean }) {
+function ForemanBlock({ f, wide, roomy }: { f: Person; wide?: boolean; roomy?: boolean }) {
   const t = useT();
   const { tree } = useModel();
   const crew = kidsOf(tree, f.id);
   const jm = crew.filter((c) => !c.vacant && c.role === 'journeyman').length;
   const apr = crew.filter((c) => !c.vacant && c.role === 'apprentice').length;
   return (
-    <div className={'pfore' + (wide ? ' wide' : '')}>
+    <div className={'pfore' + (wide ? ' wide' : '') + (roomy ? ' roomy' : '')}>
       <PBox p={f} extra={<span className="pc">JM {jm} : APR {apr}</span>} />
       <ul className="pcrew">
         {crew.map((c) => (
@@ -155,36 +156,62 @@ function ForemanBlock({ f, wide }: { f: Person; wide?: boolean }) {
   );
 }
 
-function SubTree({ p }: { p: Person }) {
-  const { tree } = useModel();
-  if (p.role === 'foreman') return <ForemanBlock f={p} />;
-  const kids = kidsOf(tree, p.id);
+/**
+ * "Peine" vertical: el jefe arriba a lo ancho; debajo, sus subordinados en filas de k columnas.
+ * Una línea baja por la izquierda (espina) y de ella sale una barra por fila con un tramo a cada
+ * caja. Así una rama ancha se envuelve en varias filas y el árbol llena la hoja vertical.
+ */
+function Comb<P extends { id: string }>({ items, k, leaf, render }: { items: P[]; k: number; leaf?: boolean; render: (p: P) => ReactNode }) {
+  if (!items.length) return null;
+  const rows: P[][] = [];
+  for (let i = 0; i < items.length; i += k) rows.push(items.slice(i, i + k));
   return (
-    <>
-      <PBox p={p} />
-      {kids.length > 0 && (
-        <ul>
-          {kids.map((k) => (
-            <li key={k.id}>
-              {isCrew(k.role) ? <PBox p={k} /> : <SubTree p={k} />}
-            </li>
+    <div className="comb">
+      {rows.map((row, i) => (
+        <div
+          key={i}
+          className={'crow' + (i === rows.length - 1 ? ' last' : '')}
+          style={{ gridTemplateColumns: `repeat(${k}, minmax(0, 1fr))`, ['--bus' as string]: `${100 - ((row.length - 1) * 100) / k - 50 / k}%` }}
+        >
+          {row.map((p) => (
+            <div key={p.id} className={'ccell' + (leaf ? ' leaf' : '')}>{render(p)}</div>
           ))}
-        </ul>
-      )}
-    </>
+        </div>
+      ))}
+    </div>
   );
 }
 
-/** Ancho estimado de una rama (hojas lado a lado) para achicarla si no cabe en la hoja. */
-function leaves(tree: Tree, id: string): number {
-  const p = tree.byId.get(id);
-  if (!p || p.role === 'foreman' || isCrew(p.role)) return 1;
-  const kids = kidsOf(tree, id);
-  return kids.length ? kids.reduce((s, k) => s + leaves(tree, k.id), 0) : 1;
-}
-function Fit({ n, children }: { n: number; children: ReactNode }) {
-  const zoom = Math.min(1, (TREE_W - 8) / (n * LEAF_W));
-  return <div className="pfit" style={zoom < 1 ? { zoom } : undefined}>{children}</div>;
+/** Ancho de cada columna dentro de un peine de k columnas que mide `w`. */
+const colW = (w: number, k: number) => (w - COMB_PAD - (k - 1) * GAP) / k;
+/** Cuántos foremen por fila caben con holgura en un ancho dado (máx. 3). */
+const foremenPerRow = (w: number) => (w >= 520 ? 3 : w >= 330 ? 2 : 1);
+
+/** Un super completo en vertical: super a lo ancho → GFs en fila → foremen en columnas que envuelven. */
+function SuperTree({ s }: { s: Person }) {
+  const { tree } = useModel();
+  const gfs = kidsOf(tree, s.id);
+  const k = Math.max(1, Math.min(gfs.length, 3));
+  const gfW = colW(TREE_W, k);
+  return (
+    <div className="proot">
+      <PBox p={s} full />
+      <Comb
+        items={gfs}
+        k={k}
+        render={(gf) => {
+          const foremen = kidsOf(tree, gf.id);
+          const k2 = foremenPerRow(gfW);
+          return (
+            <>
+              <PBox p={gf} full />
+              <Comb items={foremen} k={k2} leaf render={(f) => <ForemanBlock f={f} roomy={colW(gfW, k2) > 220} />} />
+            </>
+          );
+        }}
+      />
+    </div>
+  );
 }
 
 function TreeDoc({ scope, header }: { scope: Scope; header: ReactNode }) {
@@ -199,11 +226,11 @@ function TreeDoc({ scope, header }: { scope: Scope; header: ReactNode }) {
     const f = tree.byId.get(scope.id);
     if (!f) return null;
     return (
-      <div className="pdoc tree" style={{ width: TREE_W }}>
+      <div className="pdoc ptdoc" style={{ width: TREE_W + 36 }}>
         {header}
         <section className="ppage">
           <p className="ppath">{pathTo(tree, f.id).map((a) => `${t(`role_${a.role}`)} ${nm(t, a)}`).join('  ›  ')}</p>
-          <div className="pfit center"><ForemanBlock f={f} wide /></div>
+          <div className="pfit center"><ForemanBlock f={f} wide roomy /></div>
         </section>
       </div>
     );
@@ -213,12 +240,10 @@ function TreeDoc({ scope, header }: { scope: Scope; header: ReactNode }) {
     const s = tree.byId.get(scope.id);
     if (!s) return null;
     return (
-      <div className="pdoc tree" style={{ width: TREE_W }}>
+      <div className="pdoc ptdoc" style={{ width: TREE_W + 36 }}>
         {header}
         <section className="ppage">
-          <Fit n={leaves(tree, s.id)}>
-            <ul className="ptree"><li><SubTree p={s} /></li></ul>
-          </Fit>
+          <SuperTree s={s} />
         </section>
       </div>
     );
@@ -226,30 +251,33 @@ function TreeDoc({ scope, header }: { scope: Scope; header: ReactNode }) {
 
   // Toda la gente: hoja 1 = resumen (jefatura + supers con conteos); luego una sección por super.
   return (
-    <div className="pdoc tree" style={{ width: TREE_W }}>
+    <div className="pdoc ptdoc" style={{ width: TREE_W + 36 }}>
       {header}
       <section className="ppage">
         <h2 className="psec">{t('pSummary')}</h2>
-        <ul className="ptree">
-          {heads.filter((h) => h.role === 'jefatura').map((h) => (
-            <li key={h.id}>
-              <PBox p={h} />
-              <ul>
-                {kidsOf(tree, h.id).map((s) => {
+        {heads.filter((h) => h.role === 'jefatura').map((h) => {
+          const sups = kidsOf(tree, h.id);
+          return (
+            <div key={h.id} className="proot summary">
+              <PBox p={h} full />
+              <Comb
+                items={sups}
+                k={Math.max(1, Math.min(sups.length, 4))}
+                leaf
+                render={(s) => {
                   const below = descendants(tree, s.id);
                   return (
-                    <li key={s.id}>
-                      <PBox
-                        p={s}
-                        extra={<span className="pc">{t('pGfs', { n: below.filter((x) => x.role === 'gf').length })} · {t('pForemen', { n: below.filter((x) => x.role === 'foreman').length })}</span>}
-                      />
-                    </li>
+                    <PBox
+                      p={s}
+                      full
+                      extra={<span className="pc">{t('pGfs', { n: below.filter((x) => x.role === 'gf').length })} · {t('pForemen', { n: below.filter((x) => x.role === 'foreman').length })}</span>}
+                    />
                   );
-                })}
-              </ul>
-            </li>
-          ))}
-        </ul>
+                }}
+              />
+            </div>
+          );
+        })}
         <p className="pfoot">
           {t('bench')}: {bench.length} · {t('pVacants', { n: vacants })}
         </p>
@@ -257,9 +285,7 @@ function TreeDoc({ scope, header }: { scope: Scope; header: ReactNode }) {
       {supers.map((s) => (
         <section key={s.id} className="ppage brk">
           <h2 className="psec">Super {nm(t, s)} · {t('nPeople', { n: headcount(tree, s.id) })}</h2>
-          <Fit n={leaves(tree, s.id)}>
-            <ul className="ptree"><li><SubTree p={s} /></li></ul>
-          </Fit>
+          <SuperTree s={s} />
         </section>
       ))}
       {bench.length > 0 && (
@@ -312,10 +338,13 @@ export function PosterSheet() {
   const box = useRef<HTMLDivElement>(null);
   const [pz, setPz] = useState(1);
   useLayoutEffect(() => {
-    const fitPreview = () => box.current && setPz(Math.min(1, (box.current.clientWidth - 2) / (format === 'tree' ? TREE_W : LIST_W)));
+    const el = box.current;
+    if (!el) return;
+    const fitPreview = () => setPz(Math.min(1, (el.clientWidth - 2) / (format === 'tree' ? TREE_W + 36 : LIST_W)));
     fitPreview();
-    window.addEventListener('resize', fitPreview);
-    return () => window.removeEventListener('resize', fitPreview);
+    const ro = new ResizeObserver(fitPreview);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [format]);
 
   const header = <PrintHeader label={label} qr={qr} url={url} />;
@@ -385,11 +414,11 @@ export function PosterSheet() {
       </section>
       <p className="hint">{format === 'tree' ? t('pTreeHint') : t('pListHint')}</p>
       <div className="poster-preview" ref={box}>
-        <div style={{ zoom: pz }}>{doc}</div>
+        <div style={{ zoom: pz, width: format === 'tree' ? TREE_W + 36 : LIST_W }}>{doc}</div>
       </div>
       {createPortal(
         <div className="poster-print">
-          <style>{format === 'tree' ? '@page { size: landscape; margin: 8mm; }' : '@page { size: portrait; margin: 10mm; }'}</style>
+          <style>{'@page { size: portrait; margin: 10mm; }'}</style>
           {doc}
         </div>,
         document.body,
