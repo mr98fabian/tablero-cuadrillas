@@ -661,3 +661,41 @@ ul.certs .btn { grid-row: 1 / span 2; grid-column: 2; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .card { transform: scale(var(--s)); }
 }
+
+/* ───────── Póster completo: todo el árbol en una hoja horizontal ───────── */
+.choice.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 700px) { .choice.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pzoom { margin-bottom: 8px; }
+.poster-preview.big { overflow-x: auto; justify-content: flex-start; }
+.pposter { display: flex; align-items: flex-start; gap: 10px; }
+.k-poster .poster-head { gap: 12px; padding-bottom: 6px; border-bottom-width: 3px; }
+.k-poster .poster-head > img { height: 40px; margin: 2px; }
+.k-poster .poster-head h1 { font-size: 20px; }
+.k-poster .poster-head p { font-size: 13px; }
+.k-poster .poster-head .stamp { font-size: 12px; }
+.k-poster .qr { grid-template-columns: 64px 150px; align-items: center; max-width: none; text-align: left; gap: 2px 8px; font-size: 10px; }
+.k-poster .qr img { width: 64px; height: 64px; grid-row: span 2; }
+.k-poster .psec { margin: 6px 0 8px; font-size: 16px; }
+.k-poster .ptree li { padding: 12px 2px 0; }
+.k-poster .ptree li::before, .k-poster .ptree li::after { height: 12px; }
+.k-poster .ptree ul { padding-top: 12px; }
+.k-poster .ptree ul::before { height: 12px; }
+.k-poster .ptree li:only-child { padding-top: 0; }
+.k-poster .pbox { padding: 3px 6px; min-width: 120px; }
+.k-poster .pbox .pn { font-size: 14px; }
+.k-poster .pbox .pr, .k-poster .pbox .pc { font-size: 11px; }
+.k-poster .pcrew li { font-size: 13px; line-height: 1.15; padding: calc(1px + var(--rp, 0px) / 2) 5px; gap: 4px; }
+.k-poster .ptree ul.pcrew > li { padding: calc(1px + var(--rp, 0px) / 2) 5px; }
+.k-poster .pcrew em { font-size: 10px; }
+.pstack { display: flex; flex-direction: column; align-items: center; }
+.pstack > .pfore + .pfore { position: relative; margin-top: 12px; }
+.pstack > .pfore + .pfore::before { content: ''; position: absolute; top: -12px; left: 50%; height: 12px; border-left: 1.5px solid #222; }
+.pbench { display: grid; width: calc(var(--fw, 128px) * var(--bc, 1)); break-inside: avoid; }
+.pbench .pbox { min-width: 0; max-width: none; border-style: dashed; }
+.pbench .pcrew { columns: var(--bc, 1); column-gap: 0; }
+.pbench .pcrew li { break-inside: avoid; }
+.tfit.pfill { position: relative; display: block; flex: none; }
+.tfit.pfill > .tnat { position: absolute; left: 50%; top: 0; transform-origin: top center; }
+.pbench { flex: none; }
+.k-poster .pbox { max-width: none; }
+.k-poster .pfore .pbox, .k-poster .pstack, .k-poster li > .pbox.l-gf { overflow-wrap: anywhere; }
