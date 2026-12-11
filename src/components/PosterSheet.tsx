@@ -10,7 +10,7 @@ import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
 type Format = 'list' | 'tree';
-type Scope = { kind: 'all' } | { kind: 'super'; id: string } | { kind: 'foreman'; id: string };
+type Scope = { kind: 'all' } | { kind: 'poster' } | { kind: 'super'; id: string } | { kind: 'foreman'; id: string };
 type T = ReturnType<typeof useT>;
 
 /**
@@ -25,6 +25,11 @@ const NAT_FW = 150; // ancho natural de un bloque de foreman (antes de escalar)
 const LI_GAP = 8; // separación entre ramas hermanas
 const MAX_LEAVES = 6; // más foremen que esto en una hoja ya no cabe a ~9 pt: se pagina
 const CAP = 2.4; // un árbol pequeño crece, pero no a lo absurdo
+/* Póster completo: todo el árbol en una hoja. */
+const P_FW = 128; // ancho natural de una columna de foremen en el póster
+const P_NAME = 13; // px naturales del nombre más chico del póster (cuadrilla)
+const MIN_NAME = 9.33; // 7 pt: piso de legibilidad del nombre ya escalado
+const BENCH_ROWS = 16; // Sin asignar: filas por columna
 
 const nm = (t: T, p: Person) => (p.vacant ? t('vacant') : p.name);
 
@@ -76,7 +81,7 @@ function ListDoc({ scope, header }: { scope: Scope; header: ReactNode }) {
     const k = gf ? gf.id : '';
     byGf.set(k, [...(byGf.get(k) ?? []), f]);
   }
-  const bench = scope.kind === 'all' ? kidsOf(tree, BENCH).filter((p) => !p.vacant) : [];
+  const bench = scope.kind === 'all' || scope.kind === 'poster' ? kidsOf(tree, BENCH).filter((p) => !p.vacant) : [];
   return (
     <div className={'poster' + (orient === 'h' ? ' h' : '')} style={{ width: LIST_W }}>
       {header}
@@ -166,7 +171,7 @@ function ForemanBlock({ f, wide }: { f: Person; wide?: boolean }) {
 /* ───────── Árbol impreso: de arriba hacia abajo, una hoja horizontal llena por página ───────── */
 type Plan = {
   key: string;
-  kind: 'summary' | 'tree' | 'foreman' | 'bench';
+  kind: 'summary' | 'tree' | 'foreman' | 'bench' | 'poster';
   rootId?: string;
   /** Solo estos foremen (cuando una rama se reparte en varias hojas). */
   only?: string[];
@@ -175,6 +180,10 @@ type Plan = {
   leaves: number;
   /** Filas de la cuadrilla más larga en la hoja (para repartir el alto sobrante). */
   rows: number;
+  /** Póster: columnas de foremen por GF que se prueban (se queda la que llena más). */
+  cands?: number[];
+  /** Póster: la caja de Sin asignar va en esta hoja. */
+  bench?: boolean;
 };
 type Dim = { w: number; h: number; head: number };
 
@@ -196,6 +205,121 @@ function TDTree({ p, only }: { p: Person; only?: Set<string> }) {
       )}
     </>
   );
+}
+
+/** Reparte los foremen de un mismo jefe en `c` columnas parejas (orden original, de arriba abajo). */
+function stacks(list: Person[], c: number): Person[][] {
+  const cols = Math.max(1, Math.min(c, list.length));
+  const per = Math.ceil(list.length / cols);
+  const out: Person[][] = [];
+  for (let i = 0; i < list.length; i += per) out.push(list.slice(i, i + per));
+  return out;
+}
+
+const inOnly = (tree: Tree, k: Person, only?: Set<string>) =>
+  !only || (k.role === 'foreman' ? only.has(k.id) : descendants(tree, k.id).some((d) => only.has(d.id)));
+
+/** Rama del póster: arriba como árbol; los foremen de cada jefe en `c` columnas, apilados con su conector. */
+function PosterTree({ p, only, c }: { p: Person; only?: Set<string>; c: number }) {
+  const { tree } = useModel();
+  const kids = kidsOf(tree, p.id).filter((k) => inOnly(tree, k, only));
+  const fore = kids.filter((k) => k.role === 'foreman');
+  const rest = kids.filter((k) => k.role !== 'foreman');
+  return (
+    <>
+      <PBox p={p} />
+      {kids.length > 0 && (
+        <ul>
+          {rest.map((k) => (
+            <li key={k.id}>{isCrew(k.role) ? <PBox p={k} /> : <PosterTree p={k} only={only} c={c} />}</li>
+          ))}
+          {stacks(fore, c).map((st) => (
+            <li key={st[0]!.id}>
+              <div className="pstack">{st.map((f) => <ForemanBlock key={f.id} f={f} />)}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+const benchOf = (tree: Tree) => kidsOf(tree, BENCH).filter((p) => !p.vacant);
+
+/** Columnas lado a lado y filas de la columna más alta (para ensanchar y repartir el alto sobrante). */
+function posterShape(tree: Tree, pl: Plan, c: number) {
+  const only = pl.only ? new Set(pl.only) : undefined;
+  let cols = 0;
+  let rows = 0;
+  for (const p of tree.byId.values()) {
+    if (p.role === 'foreman' || isCrew(p.role)) continue;
+    const fore = kidsOf(tree, p.id).filter((k) => k.role === 'foreman' && inOnly(tree, k, only));
+    for (const st of stacks(fore, c)) {
+      if (!st.length) continue;
+      cols++;
+      // Solo las filas de cuadrilla reciben relleno: con el máximo de cualquier columna ninguna se pasa.
+      rows = Math.max(rows, st.reduce((n, f) => n + Math.max(1, kidsOf(tree, f.id).length), 0));
+    }
+  }
+  const b = pl.bench ? benchOf(tree).length : 0;
+  if (b) cols += Math.ceil(b / BENCH_ROWS);
+  return { cols: Math.max(1, cols), rows };
+}
+
+function PosterBody({ pl, c }: { pl: Plan; c: number }) {
+  const t = useT();
+  const { tree } = useModel();
+  const only = pl.only ? new Set(pl.only) : undefined;
+  const heads = kidsOf(tree, ROOT).filter((h) => inOnly(tree, h, only));
+  const bench = pl.bench ? benchOf(tree) : [];
+  const bcols = Math.ceil(bench.length / BENCH_ROWS);
+  return (
+    <div className="pposter">
+      <ul className="ptree">
+        {heads.map((h) => (
+          <li key={h.id}>{isCrew(h.role) ? <PBox p={h} /> : <PosterTree p={h} only={only} c={c} />}</li>
+        ))}
+      </ul>
+      {bench.length > 0 && (
+        <div className="pbench" style={{ ['--bc' as string]: bcols }}>
+          <div className="pbox l-gf">
+            <b className="pn">{t('bench')}</b>
+            <span className="pc">{t('nPeople', { n: bench.length })}</span>
+          </div>
+          <ul className="pcrew">
+            {bench.map((p) => (
+              <li key={p.id}>
+                <span>{p.name}</span>
+                <em>{p.role === 'apprentice' ? 'APR' : p.role === 'journeyman' ? 'JM' : t(`role_${p.role}`)}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Póster completo: una hoja con todo; si con letra ≥ 7 pt no cabe, una hoja por super (Sin asignar en la última). */
+function posterPlans(tree: Tree, t: T): { full: Plan[]; split: Plan[] } {
+  const fOf = (id: string) => descendants(tree, id).filter((p) => p.role === 'foreman');
+  const maxPer = Math.max(1, ...[...tree.byId.values()].map((p) => kidsOf(tree, p.id).filter((k) => k.role === 'foreman').length));
+  const cands = Array.from({ length: Math.min(maxPer, 6) }, (_, i) => i + 1);
+  const hasBench = benchOf(tree).length > 0;
+  const full: Plan[] = [{ key: 'poster', kind: 'poster', header: true, leaves: 0, rows: 0, cands, bench: hasBench }];
+  const supers = [...tree.byId.values()].filter((p) => p.role === 'super' && fOf(p.id).length);
+  const split: Plan[] = supers.map((s, i) => ({
+    key: `poster:${s.id}`,
+    kind: 'poster',
+    only: fOf(s.id).map((f) => f.id),
+    title: i ? `Super ${nm(t, s)} · ${t('nPeople', { n: headcount(tree, s.id) })}` : undefined,
+    header: i === 0,
+    leaves: 0,
+    rows: 0,
+    cands,
+    bench: hasBench && i === supers.length - 1,
+  }));
+  return { full, split: split.length ? split : full };
 }
 
 /** Qué va en cada hoja. Un super cabe en una hoja si tiene hasta MAX_LEAVES foremen; si no, una hoja por GF (o por grupos de foremen). */
@@ -222,6 +346,7 @@ function makePlans(tree: Tree, scope: Scope, t: T): Plan[] {
       rows: rowsOf(c.ids),
     }));
   };
+  if (scope.kind === 'poster') return posterPlans(tree, t).full;
   if (scope.kind === 'foreman') return [{ key: scope.id, kind: 'foreman', rootId: scope.id, header: true, leaves: 1, rows: kidsOf(tree, scope.id).length }];
   if (scope.kind === 'super') {
     const s = tree.byId.get(scope.id);
@@ -236,6 +361,23 @@ function makePlans(tree: Tree, scope: Scope, t: T): Plan[] {
 }
 
 /** Escala y ancho de columna para que la hoja quede llena (a lo ancho y, si se puede, a lo alto). */
+function fitPoster(tree: Tree, pl: Plan, dims: Record<string, Dim>) {
+  let best = { s: 0, fw: P_FW, rp: 0, lg: 0, c: pl.cands?.[0] ?? 1, w: 0 };
+  for (const c of pl.cands ?? [1]) {
+    const d = dims[`${pl.key}@${c}`];
+    if (!d || !d.w || !d.h) continue;
+    const availH = PAGE_H - d.head - 12;
+    const s = Math.min(PAGE_W / d.w, availH / d.h, CAP) * 0.995;
+    if (s <= best.s + 0.005) continue;
+    const { cols, rows } = posterShape(tree, pl, c);
+    const fw = P_FW + Math.max(0, (PAGE_W / s - d.w) / cols);
+    const spare = Math.max(0, (availH / s - d.h) * 0.96);
+    // Ancho fijo = el medido (+ lo que se ensanchan las columnas): el texto se parte igual que al medir.
+    best = { s, fw, rp: rows ? Math.min(10, spare / rows) : 0, lg: 0, c, w: d.w + cols * (fw - P_FW) };
+  }
+  return best;
+}
+
 function fitPage(pl: Plan, d: Dim | undefined) {
   const nat = pl.kind === 'foreman' ? 300 : NAT_FW;
   if (!d || pl.kind === 'bench' || !d.w || !d.h) return { s: 1, fw: nat, rp: 0, lg: 0 };
@@ -312,9 +454,40 @@ function PageBody({ pl }: { pl: Plan }) {
  */
 function TreeDoc({ plans, header, dims, natural }: { plans: Plan[]; header: ReactNode; dims: Record<string, Dim>; natural?: boolean }) {
   const t = useT();
+  const { tree } = useModel();
+  const head = (pl: Plan) => (
+    <div className="thead">
+      {pl.header && header}
+      {pl.title && <h2 className="psec">{pl.title}</h2>}
+    </div>
+  );
   return (
     <div className={'pdoc ptdoc' + (natural ? ' nat' : '')} style={{ width: PAGE_W + DOC_PAD }}>
       {plans.map((pl) => {
+        if (pl.kind === 'poster') {
+          const vars = (fw: number, rp: number) => ({ ['--fw' as string]: `${fw}px`, ['--rp' as string]: `${rp}px` });
+          if (natural)
+            return (pl.cands ?? [1]).map((c) => (
+              <section key={`${pl.key}@${c}`} className="tpage k-poster" data-key={`${pl.key}@${c}`}>
+                {head(pl)}
+                <div className="tfit">
+                  <div className="tnat" style={vars(P_FW, 0)}><PosterBody pl={pl} c={c} /></div>
+                </div>
+              </section>
+            ));
+          // transform (no zoom): el texto se maqueta a tamaño natural, igual que al medir, y solo se pinta escalado.
+          const f = fitPoster(tree, pl, dims);
+          const d = dims[`${pl.key}@${f.c}`];
+          const areaH = d ? PAGE_H - d.head - 12 : 0;
+          return (
+            <section key={pl.key} className="tpage k-poster" data-key={pl.key} data-scale={f.s.toFixed(3)}>
+              {head(pl)}
+              <div className="tfit pfill" style={{ height: areaH || undefined }}>
+                <div className="tnat" style={{ width: f.w || undefined, transform: `translateX(-50%) scale(${f.s || 1})`, ...vars(f.fw, f.rp) }}><PosterBody pl={pl} c={f.c} /></div>
+              </div>
+            </section>
+          );
+        }
         const { s, fw, rp, lg } = natural ? { s: 1, fw: pl.kind === 'foreman' ? 300 : NAT_FW, rp: 0, lg: 0 } : fitPage(pl, dims[pl.key]);
         return (
           <section key={pl.key} className={'tpage k-' + pl.kind} data-key={pl.key}>
@@ -364,9 +537,9 @@ export function PosterSheet() {
   const [forePick, setForePick] = useState(initial.kind === 'foreman' ? initial.id : (foremenBySuper[0]?.[1][0]?.id ?? ''));
 
   const label =
-    scope.kind === 'all' ? t('pAll') : `${scope.kind === 'super' ? 'Super' : 'Foreman'} ${tree.byId.get(scope.id) ? nm(t, tree.byId.get(scope.id)!) : ''}`;
+    scope.kind === 'all' ? t('pAll') : scope.kind === 'poster' ? t('pPoster') : `${scope.kind === 'super' ? 'Super' : 'Foreman'} ${tree.byId.get(scope.id) ? nm(t, tree.byId.get(scope.id)!) : ''}`;
   const [qr, setQr] = useState('');
-  const url = location.origin + location.pathname + (scope.kind !== 'all' ? `?rama=${encodeURIComponent(scope.id)}` : '');
+  const url = location.origin + location.pathname + (scope.kind === 'super' || scope.kind === 'foreman' ? `?rama=${encodeURIComponent(scope.id)}` : '');
   useEffect(() => {
     QRCode.toDataURL(url, { margin: 1, width: 220, color: { dark: '#000000', light: '#ffffff' } }).then(setQr, () => setQr(''));
   }, [url]);
@@ -374,20 +547,29 @@ export function PosterSheet() {
   // La vista previa se achica para caber en la hoja (en papel sale a tamaño real).
   const box = useRef<HTMLDivElement>(null);
   const [pz, setPz] = useState(1);
+  const [big, setBig] = useState(false);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const fitPreview = () => setPz(Math.min(1, (el.clientWidth - 2) / (format === 'tree' ? PAGE_W + DOC_PAD : LIST_W)));
+    const fitPreview = () => setPz(big ? 1 : Math.min(1, (el.clientWidth - 2) / (format === 'tree' ? PAGE_W + DOC_PAD : LIST_W)));
     fitPreview();
     const ro = new ResizeObserver(fitPreview);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [format]);
+  }, [format, big]);
 
   const header = <PrintHeader label={label} qr={qr} url={url} />;
   // Árbol: se mide cada hoja a tamaño natural (copia oculta) y luego se escala para llenarla.
-  const plans = useMemo(() => makePlans(tree, scope, t), [tree, scope, t]);
+  const poster = useMemo(() => (scope.kind === 'poster' ? posterPlans(tree, t) : null), [tree, scope, t]);
+  const basePlans = useMemo(() => makePlans(tree, scope, t), [tree, scope, t]);
   const [dims, setDims] = useState<Record<string, Dim>>({});
+  // Póster: una hoja si el nombre escalado queda ≥ 7 pt; si no, una hoja por super.
+  const split = !!poster && poster.split !== poster.full && (() => {
+    const f = fitPoster(tree, poster.full[0]!, dims);
+    return f.s > 0 && f.s * P_NAME < MIN_NAME;
+  })();
+  const plans = poster ? (split ? poster.split : poster.full) : basePlans;
+  const measurePlans = poster ? (poster.split === poster.full ? poster.full : [...poster.full, ...poster.split]) : basePlans;
   useLayoutEffect(() => {
     if (format !== 'tree') return;
     const next: Record<string, Dim> = {};
@@ -406,7 +588,7 @@ export function PosterSheet() {
     window.print();
   };
   const pick = (k: Scope['kind']) =>
-    setScope(k === 'all' ? { kind: 'all' } : k === 'super' ? { kind: 'super', id: superPick } : { kind: 'foreman', id: forePick });
+    setScope(k === 'all' || k === 'poster' ? { kind: k } : k === 'super' ? { kind: 'super', id: superPick } : { kind: 'foreman', id: forePick });
 
   return (
     <Sheet
@@ -422,7 +604,7 @@ export function PosterSheet() {
       <section>
         <h3>{t('pFormat')}</h3>
         <div className="choice" role="group" aria-label={t('pFormat')}>
-          <button className={'btn big' + (format === 'list' ? ' on' : '')} aria-pressed={format === 'list'} onClick={() => setFormat('list')}>
+          <button className={'btn big' + (format === 'list' ? ' on' : '')} aria-pressed={format === 'list'} onClick={() => { setFormat('list'); if (scope.kind === 'poster') setScope({ kind: 'all' }); }}>
             <Icon name="list" /> {t('pList')}
           </button>
           <button className={'btn big' + (format === 'tree' ? ' on' : '')} aria-pressed={format === 'tree'} onClick={() => setFormat('tree')}>
@@ -432,7 +614,12 @@ export function PosterSheet() {
       </section>
       <section>
         <h3>{t('pScope')}</h3>
-        <div className="choice three" role="group" aria-label={t('pScope')}>
+        <div className={'choice ' + (format === 'tree' ? 'four' : 'three')} role="group" aria-label={t('pScope')}>
+          {format === 'tree' && (
+            <button className={'btn big' + (scope.kind === 'poster' ? ' on' : '')} aria-pressed={scope.kind === 'poster'} onClick={() => pick('poster')}>
+              <Icon name="layers" /> {t('pPoster')}
+            </button>
+          )}
           <button className={'btn big' + (scope.kind === 'all' ? ' on' : '')} aria-pressed={scope.kind === 'all'} onClick={() => pick('all')}>
             <Icon name="users" /> {t('pAll')}
           </button>
@@ -464,8 +651,13 @@ export function PosterSheet() {
           </label>
         )}
       </section>
-      <p className="hint">{format === 'tree' ? t('pTreeHint') : t('pListHint')}</p>
-      <div className="poster-preview" ref={box}>
+      <p className="hint">{format !== 'tree' ? t('pListHint') : scope.kind === 'poster' ? t('pPosterHint') + (split ? ' ' + t('pPosterSplit') : '') : t('pTreeHint')}</p>
+      {format === 'tree' && (
+        <button className="btn pzoom" aria-pressed={big} onClick={() => setBig(!big)}>
+          <Icon name="search" /> {big ? t('pZoomFit') : t('pZoomIn')}
+        </button>
+      )}
+      <div className={'poster-preview' + (big ? ' big' : '')} ref={box}>
         <div style={{ zoom: pz, width: format === 'tree' ? PAGE_W + DOC_PAD : LIST_W }}>{doc}</div>
       </div>
       {createPortal(
@@ -478,7 +670,7 @@ export function PosterSheet() {
       {format === 'tree' &&
         createPortal(
           <div className="pmeasure" aria-hidden="true">
-            <TreeDoc plans={plans} header={header} dims={{}} natural />
+            <TreeDoc plans={measurePlans} header={header} dims={{}} natural />
           </div>,
           document.body,
         )}
