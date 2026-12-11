@@ -75,6 +75,8 @@ interface State extends Settings {
   role: AppRole | null;
   /** Conexión a internet (reactivo). */
   online: boolean;
+  /** Hora ISO del último cache exitoso (para banner offline). */
+  cachedAt: string | null;
 
   init: (role?: AppRole | null) => Promise<void>;
   t: (key: TKey, params?: Record<string, string | number>) => string;
@@ -142,6 +144,7 @@ export const useStore = create<State>((set, get) => {
     saveState: 'saved',
     role: null,
     online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    cachedAt: null,
     lang: 'es',
     theme: 'dark',
     layers: { counts: true, alerts: false, building: false, certs: false },
@@ -157,14 +160,16 @@ export const useStore = create<State>((set, get) => {
     set: (patch) => set(patch),
 
     init: async (role?: AppRole | null) => {
-      let people: Person[] | undefined;
+      let loadResult: repo.LoadResult | undefined;
       let draft: Person[] | null | undefined;
       let settings: Partial<Settings> | undefined;
       try {
-        [people, draft, settings] = await Promise.all([repo.loadPeople(role), repo.loadDraft(), repo.loadSettings<Partial<Settings>>()]);
+        [loadResult, draft, settings] = await Promise.all([repo.loadPeople(role), repo.loadDraft(), repo.loadSettings<Partial<Settings>>()]);
       } catch {
         /* sin IndexedDB (modo privado): se trabaja en memoria */
       }
+      const people = loadResult?.people;
+      const loadedCachedAt = loadResult?.cachedAt ?? null;
       const first = !people;
       // Sin Supabase y sin datos locales: datos de ejemplo.
       const useSample = !supabase && first;
@@ -191,6 +196,7 @@ export const useStore = create<State>((set, get) => {
         ready: true,
         role: role ?? null,
         online: repo.isOnline,
+        cachedAt: loadedCachedAt,
       });
 
       // Desuscribir canal anterior antes de suscribir (evita duplicados al cambiar role)
@@ -199,10 +205,10 @@ export const useStore = create<State>((set, get) => {
       // Realtime: suscribirse a cambios para recargar datos.
       if (supabase && role) {
         unsubRealtime = repo.subscribeRealtime(role, async () => {
-          const fresh = await repo.loadPeople(role);
-          if (fresh) {
-            repo.setLastSynced(fresh);
-            useStore.setState({ people: fresh });
+          const result = await repo.loadPeople(role);
+          if (result) {
+            repo.setLastSynced(result.people);
+            useStore.setState({ people: result.people, cachedAt: result.cachedAt });
           }
         });
       }
@@ -214,10 +220,10 @@ export const useStore = create<State>((set, get) => {
           // Al volver online, recargar datos
           if (online) {
             const r = useStore.getState().role;
-            repo.loadPeople(r).then((fresh) => {
-              if (fresh) {
-                repo.setLastSynced(fresh);
-                useStore.setState({ people: fresh, saveState: 'saved' });
+            repo.loadPeople(r).then((result) => {
+              if (result) {
+                repo.setLastSynced(result.people);
+                useStore.setState({ people: result.people, cachedAt: result.cachedAt, saveState: 'saved' });
               }
             });
           }
@@ -448,10 +454,10 @@ useStore.subscribe((s, prev) => {
       // Recargar datos del servidor para revertir estado local divergente
       const role = useStore.getState().role;
       try {
-        const fresh = await repo.loadPeople(role);
-        if (fresh) {
-          repo.setLastSynced(fresh);
-          useStore.setState({ people: fresh });
+        const result = await repo.loadPeople(role);
+        if (result) {
+          repo.setLastSynced(result.people);
+          useStore.setState({ people: result.people, cachedAt: result.cachedAt });
         }
       } catch { /* si falla recarga, ya mostramos el error */ }
     }

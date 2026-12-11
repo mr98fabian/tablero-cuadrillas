@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { certStatus, type Alert } from '../lib/alerts';
-import { useAuth } from '../lib/auth';
 import { headcount, initials, inBench, ratio } from '../lib/counts';
-import { isOnline as repoOnline } from '../lib/repository';
 import { routeOf } from '../lib/search';
 import { BENCH, CERT_TYPES, ROLES, isCrew, type Person } from '../lib/types';
 import { useStore, useT } from '../store';
 import { BuildingDot, SpanBadge, St } from './Badges';
+import { useCanEdit } from './Chrome';
 import { buildingColor, buildingsOf, useModel } from './hooks';
 import { Icon } from './Icon';
 
@@ -41,8 +40,7 @@ function InlineText({ value, onSave, label, big }: { value: string; onSave: (v: 
 
 export function PersonPanel() {
   const t = useT();
-  const { role } = useAuth();
-  const canEdit = (role === 'admin' || role === 'owner') && repoOnline;
+  const canEdit = useCanEdit();
   const { people, tree, alerts } = useModel();
   const id = useStore((s) => s.selectedId);
   const pinnedId = useStore((s) => s.pinnedId);

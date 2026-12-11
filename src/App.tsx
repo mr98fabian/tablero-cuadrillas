@@ -18,12 +18,12 @@ import { TreeView } from './components/TreeView';
 import { UserPanel } from './components/UserPanel';
 import { useAuth } from './lib/auth';
 import { supabase } from './lib/supabase';
-import { cachedAt } from './lib/repository';
 import { BENCH } from './lib/types';
 import { useStore } from './store';
 
 function OfflineBanner() {
   const online = useStore((s) => s.online);
+  const cachedAt = useStore((s) => s.cachedAt);
   const t = useStore.getState().t;
   if (online) return null;
   const time = cachedAt ? new Date(cachedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : '--:--';

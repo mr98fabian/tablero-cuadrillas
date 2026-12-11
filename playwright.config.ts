@@ -8,9 +8,9 @@ export default defineConfig({
     screenshot: 'on',
   },
   webServer: {
-    command: 'npm run preview -- --port 4173',
+    command: 'npx vite build --mode test && npx vite preview --port 4173',
     port: 4173,
     reuseExistingServer: true,
-    timeout: 15000,
+    timeout: 30000,
   },
 });

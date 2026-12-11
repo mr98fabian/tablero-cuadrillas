@@ -14,11 +14,13 @@ export function useCanEdit(): boolean {
   return (role === 'admin' || role === 'owner') && online;
 }
 
-/** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. */
+/** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. Oculto para viewer. */
 export function SaveState() {
   const t = useT();
   const mobile = useIsMobile();
+  const canEdit = useCanEdit();
   const state = useStore((s) => s.saveState);
+  if (!canEdit) return null;
   const full = state === 'saving' ? t('saving') : mobile ? t('savedPhone') : t('savedPc');
   return (
     <span className="save-state" role="status" title={full}>

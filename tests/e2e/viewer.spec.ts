@@ -4,7 +4,7 @@
  */
 import { test, expect } from 'playwright/test';
 
-const EVIDENCE = 'C:/Users/Khine/CuadrillaOS-correccion/evidencia';
+const EVIDENCE = 'C:/Users/Khine/CuadrillaOS-correccion-r2/evidencia';
 
 // Fixture: datos como los devolvería get_people_safe (snake_case, phone=null, sin Badge de sitio)
 const SAFE_PEOPLE = [
@@ -165,7 +165,7 @@ test.describe('Login page', () => {
 });
 
 test.describe('Offline mode', () => {
-  test('offline banner appears when connection drops', async ({ page, context }) => {
+  test('offline banner shows real HH:MM time, never --:--', async ({ page, context }) => {
     await mockSupabaseAuth(page, VIEWER_PROFILE);
     await page.addInitScript(setupSessionScript(MOCK_SESSION));
     await page.goto('/');
@@ -173,16 +173,85 @@ test.describe('Offline mode', () => {
     await page.waitForTimeout(1000);
     // Go offline
     await context.setOffline(true);
-    // Trigger the offline event
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${EVIDENCE}/06-offline-banner.png`, fullPage: true });
-    // Check offline banner or verify no edit buttons
     const banner = page.locator('.offline-banner');
-    const bannerCount = await banner.count();
-    // Even without banner, the important assertion: no Add button in actions
-    // (viewer already doesn't have it, but offline admin wouldn't either)
-    expect(bannerCount).toBeGreaterThanOrEqual(0); // banner may or may not render depending on timing
+    await expect(banner).toBeVisible();
+    const text = await banner.textContent();
+    // Must contain real time (HH:MM), never --:--
+    expect(text).toMatch(/\d{1,2}:\d{2}/);
+    expect(text).not.toContain('--:--');
+  });
+});
+
+test.describe('Viewer onboarding/empty gates (R2)', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockSupabaseAuth(page, VIEWER_PROFILE);
+    await page.addInitScript(setupSessionScript(MOCK_SESSION));
+  });
+
+  test('viewer sees no edit steps in Onboarding', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('.app', { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    // Onboarding edit steps should not exist for viewer
+    const step1 = page.locator('text=Mueve a una persona');
+    expect(await step1.count()).toBe(0);
+    const step2 = page.locator('text=Agrega a una persona');
+    expect(await step2.count()).toBe(0);
+    // Clear sample button should not exist
+    const clearBtn = page.locator('button:has-text("Borrar ejemplo")');
+    expect(await clearBtn.count()).toBe(0);
+    await page.screenshot({ path: `${EVIDENCE}/08-viewer-no-onboarding-edit.png`, fullPage: true });
+  });
+
+  test('viewer sees no SaveState indicator', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('.app', { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const saveState = page.locator('.save-state');
+    expect(await saveState.count()).toBe(0);
+    await page.screenshot({ path: `${EVIDENCE}/09-viewer-no-save-state.png`, fullPage: true });
+  });
+});
+
+test.describe('Viewer empty state (R2)', () => {
+  test('viewer with no people sees no data-action buttons', async ({ page }) => {
+    // Mock with empty people array
+    await page.route('**/auth/v1/token*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_SESSION) }),
+    );
+    await page.route('**/auth/v1/user*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_USER) }),
+    );
+    await page.route('**/rest/v1/profiles*', (route) => {
+      const accept = route.request().headers()['accept'] ?? '';
+      if (accept.includes('vnd.pgrst.object')) {
+        return route.fulfill({ status: 200, contentType: 'application/vnd.pgrst.object+json', body: JSON.stringify(VIEWER_PROFILE), headers: { 'content-range': '0-0/1' } });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([VIEWER_PROFILE]), headers: { 'content-range': '0-0/1' } });
+    });
+    // Return empty people for empty state
+    await page.route('**/rest/v1/rpc/get_people_safe*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }),
+    );
+    await page.route('**/rest/v1/data_version*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 1, version: 1 }]) }),
+    );
+    await page.route('**/realtime/**', (route) => route.abort());
+    await page.addInitScript(setupSessionScript(MOCK_SESSION));
+    await page.goto('/');
+    await page.waitForSelector('.app', { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    // Should show empty-state but without action buttons
+    const addBtn = page.locator('.empty-state button:has-text("Agregar")');
+    expect(await addBtn.count()).toBe(0);
+    const importBtn = page.locator('.empty-state button:has-text("Importar")');
+    expect(await importBtn.count()).toBe(0);
+    const sampleBtn = page.locator('.empty-state button:has-text("Cargar ejemplo")');
+    expect(await sampleBtn.count()).toBe(0);
+    await page.screenshot({ path: `${EVIDENCE}/10-viewer-empty-readonly.png`, fullPage: true });
   });
 });
 

@@ -114,10 +114,13 @@ export function initOnlineListeners(onChange: (online: boolean) => void): () => 
 
 // ─── Load ────────────────────────────────────────────────────────────────────
 
-export async function loadPeople(role?: AppRole | null): Promise<Person[] | undefined> {
+export interface LoadResult { people: Person[]; cachedAt: string | null; }
+
+export async function loadPeople(role?: AppRole | null): Promise<LoadResult | undefined> {
   if (!supabase) {
     // Sin Supabase: modo legacy IndexedDB
-    return idbGet<Person[]>('people');
+    const people = await idbGet<Person[]>('people');
+    return people ? { people, cachedAt: null } : undefined;
   }
 
   // Sin rol activo: no devolver caché ni datos
@@ -145,14 +148,15 @@ export async function loadPeople(role?: AppRole | null): Promise<Person[] | unde
     cachedAt = null;
     // Cachear para offline (separado por clase)
     await cachePeople(people, clase);
-    return people;
+    // Devolver hora del cache recién escrito
+    return { people, cachedAt: new Date().toISOString() };
   } catch {
     // Sin conexión: leer caché de la misma clase
     isOnline = false;
     const cached = await getCachedPeople(clase);
     if (cached) {
       cachedAt = cached.cachedAt;
-      return cached.people;
+      return { people: cached.people, cachedAt: cached.cachedAt };
     }
     return undefined;
   }
