@@ -3,7 +3,7 @@
  * IndexedDB como caché offline y para settings/draft (datos locales).
  */
 import { supabase, type AppRole } from './supabase';
-import { cachePeople, getCachedPeople } from './offlineCache';
+import { cachePeople, getCachedPeople, clearAllCache, type CacheClass } from './offlineCache';
 import type { Person } from './types';
 
 // ─── IndexedDB (settings + draft + fallback) ─────────────────────────────────
@@ -41,7 +41,7 @@ async function idbSet(key: string, value: unknown): Promise<void> {
 
 // ─── Mapeo Supabase ↔ Person ─────────────────────────────────────────────────
 
-interface PeopleRow {
+export interface PeopleRow {
   id: string;
   name: string;
   nickname: string | null;
@@ -56,7 +56,8 @@ interface PeopleRow {
   vacant: boolean;
 }
 
-function rowToPerson(r: PeopleRow): Person {
+/** Convierte una fila snake_case (tabla o RPC) a Person camelCase. */
+export function rowToPerson(r: PeopleRow): Person {
   return {
     id: r.id,
     name: r.name,
@@ -64,7 +65,7 @@ function rowToPerson(r: PeopleRow): Person {
     role: r.role as Person['role'],
     ...(r.title ? { title: r.title } : {}),
     parentId: r.parent_id,
-    building: r.building,
+    building: r.building ?? '',
     ...(r.phone ? { phone: r.phone } : {}),
     certs: r.certs ?? [],
     ...(r.circuits_assigned != null ? { circuitsAssigned: r.circuits_assigned } : {}),
@@ -90,17 +91,39 @@ function personToRow(p: Person): PeopleRow {
   };
 }
 
-// ─── Load ────────────────────────────────────────────────────────────────────
+function roleToCacheClass(role: AppRole | null | undefined): CacheClass {
+  return role === 'viewer' ? 'viewer' : 'editor';
+}
 
-/** Estado de conexión. */
-export let isOnline = true;
+// ─── Online state (reactivo) ─────────────────────────────────────────────────
+
+export let isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 export let cachedAt: string | null = null;
+
+/** Registra listeners de conectividad; devuelve cleanup. */
+export function initOnlineListeners(onChange: (online: boolean) => void): () => void {
+  const goOnline = () => { isOnline = true; onChange(true); };
+  const goOffline = () => { isOnline = false; onChange(false); };
+  window.addEventListener('online', goOnline);
+  window.addEventListener('offline', goOffline);
+  return () => {
+    window.removeEventListener('online', goOnline);
+    window.removeEventListener('offline', goOffline);
+  };
+}
+
+// ─── Load ────────────────────────────────────────────────────────────────────
 
 export async function loadPeople(role?: AppRole | null): Promise<Person[] | undefined> {
   if (!supabase) {
     // Sin Supabase: modo legacy IndexedDB
     return idbGet<Person[]>('people');
   }
+
+  // Sin rol activo: no devolver caché ni datos
+  if (!role) return undefined;
+
+  const clase = roleToCacheClass(role);
 
   try {
     let people: Person[];
@@ -109,20 +132,8 @@ export async function loadPeople(role?: AppRole | null): Promise<Person[] | unde
       // Viewer usa la función segura (sin teléfonos ni badges)
       const { data, error } = await supabase.rpc('get_people_safe');
       if (error) throw error;
-      // get_people_safe devuelve jsonb (array de objetos con camelCase keys from jsonb_build_object)
-      people = (data as Array<Record<string, unknown>>).map((r) => ({
-        id: r.id as string,
-        name: r.name as string,
-        ...(r.nickname ? { nickname: r.nickname as string } : {}),
-        role: r.role as Person['role'],
-        ...(r.title ? { title: r.title as string } : {}),
-        parentId: r.parentId as string | null,
-        building: r.building as string,
-        certs: (r.certs as Person['certs']) ?? [],
-        ...(r.circuitsAssigned != null ? { circuitsAssigned: r.circuitsAssigned as number } : {}),
-        ...(r.circuitsDone != null ? { circuitsDone: r.circuitsDone as number } : {}),
-        ...(r.vacant ? { vacant: true } : {}),
-      }));
+      // get_people_safe devuelve jsonb — to_jsonb(p) produce snake_case
+      people = (data as PeopleRow[]).map(rowToPerson);
     } else {
       // Admin/owner: lectura directa de la tabla
       const { data, error } = await supabase.from('people').select('*');
@@ -132,13 +143,13 @@ export async function loadPeople(role?: AppRole | null): Promise<Person[] | unde
 
     isOnline = true;
     cachedAt = null;
-    // Cachear para offline
-    await cachePeople(people);
+    // Cachear para offline (separado por clase)
+    await cachePeople(people, clase);
     return people;
   } catch {
-    // Sin conexión: leer caché
+    // Sin conexión: leer caché de la misma clase
     isOnline = false;
-    const cached = await getCachedPeople();
+    const cached = await getCachedPeople(clase);
     if (cached) {
       cachedAt = cached.cachedAt;
       return cached.people;
@@ -157,8 +168,7 @@ export function setLastSynced(people: Person[]) {
 
 export async function savePeople(current: Person[]): Promise<void> {
   if (!supabase || !isOnline) {
-    // Fallback a IndexedDB
-    await idbSet('people', current);
+    // Offline: NO escribimos a IDB 'people' (loadPeople con Supabase nunca lo lee)
     return;
   }
 
@@ -193,7 +203,7 @@ export async function savePeople(current: Person[]): Promise<void> {
   lastSynced = current;
 
   // Actualizar caché
-  await cachePeople(current);
+  await cachePeople(current, 'editor');
 }
 
 // ─── Realtime ────────────────────────────────────────────────────────────────
@@ -203,6 +213,7 @@ type RealtimeCallback = () => void;
 /**
  * Suscribe a cambios en la tabla people (admin/owner) o data_version (viewer).
  * Llama `onRefresh` cuando hay cambios para que el store recargue.
+ * Devuelve función de desuscripción.
  */
 export function subscribeRealtime(role: AppRole | null, onRefresh: RealtimeCallback): () => void {
   if (!supabase || !role) return () => {};
@@ -229,6 +240,10 @@ export function subscribeRealtime(role: AppRole | null, onRefresh: RealtimeCallb
 
   return () => { supabase!.removeChannel(channel); };
 }
+
+// ─── Cache cleanup ───────────────────────────────────────────────────────────
+
+export { clearAllCache } from './offlineCache';
 
 // ─── Draft & Settings (siempre IndexedDB, son locales) ──────────────────────
 

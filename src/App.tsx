@@ -18,15 +18,35 @@ import { TreeView } from './components/TreeView';
 import { UserPanel } from './components/UserPanel';
 import { useAuth } from './lib/auth';
 import { supabase } from './lib/supabase';
-import { isOnline as repoIsOnline, cachedAt } from './lib/repository';
+import { cachedAt } from './lib/repository';
 import { BENCH } from './lib/types';
 import { useStore } from './store';
 
 function OfflineBanner() {
+  const online = useStore((s) => s.online);
   const t = useStore.getState().t;
-  if (repoIsOnline || !cachedAt) return null;
-  const time = new Date(cachedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  if (online) return null;
+  const time = cachedAt ? new Date(cachedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : '--:--';
   return <div className="offline-banner" role="status">{t('offlineBanner', { time })}</div>;
+}
+
+/** Pantalla para usuarios autenticados cuyo perfil está inactivo o no existe. */
+function PendingApproval() {
+  const { profile, user, signOut } = useAuth();
+  const t = useStore.getState().t;
+  const nombre = profile?.nombre ?? user?.email ?? '';
+  return (
+    <div className="login-page">
+      <div className="login-card" style={{ textAlign: 'center' }}>
+        <h2>{t('pendingTitle')}</h2>
+        <p style={{ margin: '1rem 0' }}>{nombre}</p>
+        <p style={{ opacity: 0.7 }}>{t('pendingBody')}</p>
+        <button className="btn primary big" style={{ marginTop: '1.5rem' }} onClick={signOut}>
+          {t('logout')}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function AppShell() {
@@ -96,7 +116,7 @@ function AppShell() {
 }
 
 export default function App() {
-  const { loading, session } = useAuth();
+  const { loading, session, profile } = useAuth();
 
   // Sin Supabase configurado → pantalla de setup
   if (!supabase) return <SetupPending />;
@@ -107,6 +127,9 @@ export default function App() {
   // Sin sesión → login
   if (!session) return <LoginPage />;
 
-  // Autenticado → app
+  // Sesión pero sin perfil activo → pantalla de pendiente
+  if (!profile || !profile.activo) return <PendingApproval />;
+
+  // Autenticado con perfil activo → app
   return <AppShell />;
 }

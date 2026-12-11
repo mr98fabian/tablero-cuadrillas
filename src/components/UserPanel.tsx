@@ -31,10 +31,6 @@ export function UserPanel({ onClose }: { onClose: () => void }) {
 function UserManager() {
   const t = useT();
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [email, setEmail] = useState('');
-  const [nombre, setNombre] = useState('');
-  const [newRole, setNewRole] = useState<AppRole>('viewer');
-  const [msg, setMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = async () => {
@@ -45,53 +41,19 @@ function UserManager() {
 
   useEffect(() => { load(); }, []);
 
-  const invite = async () => {
-    if (!supabase || !email.trim() || !nombre.trim()) return;
+  const activateAs = async (p: Profile, rol: AppRole) => {
+    if (!supabase) return;
     setLoading(true);
-    setMsg(null);
-
-    // Crear usuario con contraseña temporal
-    const tempPw = crypto.randomUUID().slice(0, 12);
-    const { data, error } = await supabase.auth.admin.createUser({
-      email: email.trim(),
-      password: tempPw,
-      email_confirm: true,
-    });
-
-    if (error) {
-      // Fallback: invitar por email (si admin API no está disponible desde el cliente)
-      const { data: invData, error: invErr } = await supabase.auth.admin.inviteUserByEmail(email.trim());
-      if (invErr) {
-        setMsg(`Error: ${invErr.message}. Crea el usuario manualmente en Supabase Auth.`);
-        setLoading(false);
-        return;
-      }
-      if (invData.user) {
-        await supabase.from('profiles').insert({
-          user_id: invData.user.id,
-          nombre: nombre.trim(),
-          rol: newRole,
-        });
-        setMsg(`Invitación enviada a ${email.trim()}. Rol: ${newRole}.`);
-      }
-    } else if (data.user) {
-      await supabase.from('profiles').insert({
-        user_id: data.user.id,
-        nombre: nombre.trim(),
-        rol: newRole,
-      });
-      setMsg(`Usuario creado. Contraseña temporal: ${tempPw} — el usuario debe cambiarla al entrar.`);
-    }
-
-    setEmail('');
-    setNombre('');
+    await supabase.from('profiles').update({ rol, activo: true }).eq('user_id', p.user_id);
     setLoading(false);
     load();
   };
 
-  const toggleActive = async (p: Profile) => {
+  const deactivate = async (p: Profile) => {
     if (!supabase) return;
-    await supabase.from('profiles').update({ activo: !p.activo }).eq('user_id', p.user_id);
+    setLoading(true);
+    await supabase.from('profiles').update({ activo: false }).eq('user_id', p.user_id);
+    setLoading(false);
     load();
   };
 
@@ -101,48 +63,55 @@ function UserManager() {
     load();
   };
 
+  const pending = profiles.filter((p) => !p.activo);
+  const active = profiles.filter((p) => p.activo);
+
   return (
     <section>
       <h3>{t('userManage')}</h3>
-      <div className="user-list">
-        {profiles.map((p) => (
-          <div key={p.user_id} className={'user-row' + (p.activo ? '' : ' inactive')}>
-            <span className="user-name">{p.nombre}</span>
-            <select value={p.rol} onChange={(e) => changeRole(p, e.target.value as AppRole)}>
-              <option value="owner">Owner</option>
-              <option value="admin">Admin</option>
-              <option value="viewer">Viewer</option>
-            </select>
-            <button className="btn small" onClick={() => toggleActive(p)}>
-              {p.activo ? t('userDeactivate') : t('userActivate')}
-            </button>
+      <p className="user-guide">{t('userGuide')}</p>
+
+      {pending.length > 0 && (
+        <>
+          <h4>{t('userPending')}</h4>
+          <div className="user-list">
+            {pending.map((p) => (
+              <div key={p.user_id} className="user-row inactive">
+                <span className="user-name">{p.nombre}</span>
+                <div className="user-actions">
+                  <button className="btn small primary" onClick={() => activateAs(p, 'viewer')} disabled={loading}>
+                    {t('activateAsViewer')}
+                  </button>
+                  <button className="btn small" onClick={() => activateAs(p, 'admin')} disabled={loading}>
+                    {t('activateAsAdmin')}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="user-invite">
-        <h4>{t('userInvite')}</h4>
-        <div className="fields">
-          <label>
-            <span>{t('loginEmail')}</span>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="correo@ejemplo.com" />
-          </label>
-          <label>
-            <span>{t('userName')}</span>
-            <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre completo" />
-          </label>
-          <label>
-            <span>{t('userRole')}</span>
-            <select value={newRole} onChange={(e) => setNewRole(e.target.value as AppRole)}>
-              <option value="viewer">Viewer</option>
-              <option value="admin">Admin</option>
-            </select>
-          </label>
-        </div>
-        <button className="btn primary" onClick={invite} disabled={loading || !email.trim() || !nombre.trim()}>
-          <Icon name="plus" /> {t('userCreate')}
-        </button>
-        {msg && <p className="user-msg">{msg}</p>}
-      </div>
+        </>
+      )}
+
+      {active.length > 0 && (
+        <>
+          <h4>{t('userActive')}</h4>
+          <div className="user-list">
+            {active.map((p) => (
+              <div key={p.user_id} className="user-row">
+                <span className="user-name">{p.nombre}</span>
+                <select value={p.rol} onChange={(e) => changeRole(p, e.target.value as AppRole)}>
+                  <option value="owner">Owner</option>
+                  <option value="admin">Admin</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+                <button className="btn small" onClick={() => deactivate(p)} disabled={loading}>
+                  {t('userDeactivate')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }

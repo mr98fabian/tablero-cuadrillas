@@ -14,7 +14,7 @@ create table if not exists profiles (
   user_id    uuid primary key references auth.users on delete cascade,
   nombre     text,
   rol        text not null check (rol in ('owner', 'admin', 'viewer')),
-  activo     boolean default true,
+  activo     boolean default false,
   created_at timestamptz default now()
 );
 
@@ -62,14 +62,15 @@ insert into data_version (id, version) values (1, 1) on conflict do nothing;
 -- 2. FUNCIONES AUXILIARES
 -- ==========================================================================
 
--- Devuelve el rol del usuario autenticado
+-- Devuelve el rol del usuario autenticado (solo si activo)
 create or replace function get_my_role()
 returns text
 language sql
 security definer
 stable
+set search_path = public
 as $$
-  select rol from profiles where user_id = auth.uid();
+  select rol from profiles where user_id = auth.uid() and activo = true;
 $$;
 
 -- Incrementa la versión de datos (llamada por el trigger de auditoría)
@@ -77,6 +78,7 @@ create or replace function bump_data_version()
 returns void
 language plpgsql
 security definer
+set search_path = public
 as $$
 begin
   update data_version
@@ -92,26 +94,37 @@ $$;
 -- Devuelve todas las personas pero:
 --   • phone siempre null
 --   • elimina certificados de tipo 'Badge de sitio'
+-- Solo usuarios autenticados con rol activo pueden ejecutarla.
 
 create or replace function get_people_safe()
 returns jsonb
-language sql
+language plpgsql
 security definer
 stable
+set search_path = public
 as $$
-  select coalesce(jsonb_agg(
-    jsonb_set(
-      to_jsonb(p) - 'phone',              -- quita phone del objeto
-      '{certs}',
-      coalesce(
-        (select jsonb_agg(c)
-           from jsonb_array_elements(p.certs) as c
-          where c ->> 'type' <> 'Badge de sitio'),
-        '[]'::jsonb
-      )
-    ) || jsonb_build_object('phone', null) -- agrega phone: null explícito
-  ), '[]'::jsonb)
-  from people p;
+begin
+  -- Guard: rechazar anónimos o sin rol activo
+  if auth.uid() is null or get_my_role() is null then
+    raise exception 'sin acceso' using errcode = '42501';
+  end if;
+
+  return (
+    select coalesce(jsonb_agg(
+      jsonb_set(
+        to_jsonb(p) - 'phone',
+        '{certs}',
+        coalesce(
+          (select jsonb_agg(c)
+             from jsonb_array_elements(p.certs) as c
+            where c ->> 'type' <> 'Badge de sitio'),
+          '[]'::jsonb
+        )
+      ) || jsonb_build_object('phone', null)
+    ), '[]'::jsonb)
+    from people p
+  );
+end;
 $$;
 
 -- ==========================================================================
@@ -122,6 +135,7 @@ create or replace function audit_trigger_fn()
 returns trigger
 language plpgsql
 security definer
+set search_path = public
 as $$
 begin
   insert into audit_log (actor, accion, entidad, entidad_id, antes, despues)
@@ -154,6 +168,7 @@ create trigger people_audit
 create or replace function set_updated_at()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 begin
   NEW.updated_at = now();
@@ -165,6 +180,36 @@ drop trigger if exists people_set_updated_at on people;
 create trigger people_set_updated_at
   before update on people
   for each row execute function set_updated_at();
+
+-- ==========================================================================
+-- 5b. TRIGGER DE REGISTRO CONTROLADO — handle_new_user()
+-- ==========================================================================
+-- Al registrarse un usuario nuevo en auth.users, se crea un profile inactivo.
+-- El owner lo activa luego desde el panel de usuarios.
+
+create or replace function handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into profiles (user_id, nombre, rol, activo)
+  values (
+    NEW.id,
+    coalesce(NEW.raw_user_meta_data ->> 'nombre', split_part(NEW.email, '@', 1)),
+    'viewer',
+    false
+  )
+  on conflict (user_id) do nothing;
+  return NEW;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function handle_new_user();
 
 -- ==========================================================================
 -- 6. ROW LEVEL SECURITY
@@ -225,9 +270,9 @@ create policy "people_delete" on people
 
 drop policy if exists "data_version_select" on data_version;
 
--- Todos los autenticados pueden leer; nadie escribe manualmente
+-- Solo autenticados con rol activo pueden leer
 create policy "data_version_select" on data_version
-  for select using (auth.uid() is not null);
+  for select using (get_my_role() is not null);
 
 -- ---------- audit_log ----------
 
@@ -239,8 +284,33 @@ create policy "audit_log_select" on audit_log
   for select using (get_my_role() in ('owner', 'admin'));
 
 -- ==========================================================================
--- 7. REALTIME
+-- 7. REVOKES — defensa en profundidad
 -- ==========================================================================
 
-alter publication supabase_realtime add table people;
-alter publication supabase_realtime add table data_version;
+-- get_people_safe: solo authenticated
+revoke all on function get_people_safe() from public, anon;
+grant execute on function get_people_safe() to authenticated;
+
+-- bump_data_version: solo el trigger (owner del schema) la llama
+revoke all on function bump_data_version() from public, anon, authenticated;
+
+-- get_my_role: solo authenticated
+revoke all on function get_my_role() from public, anon;
+grant execute on function get_my_role() to authenticated;
+
+-- handle_new_user: solo el trigger la llama
+revoke all on function handle_new_user() from public, anon, authenticated;
+
+-- ==========================================================================
+-- 8. REALTIME (idempotente)
+-- ==========================================================================
+
+do $$ begin
+  alter publication supabase_realtime add table people;
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  alter publication supabase_realtime add table data_version;
+exception when duplicate_object then null;
+end $$;

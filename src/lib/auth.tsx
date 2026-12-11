@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { supabase, type AppRole, type Profile } from './supabase';
+import { clearAllCache } from './offlineCache';
 import type { Session, User } from '@supabase/supabase-js';
 
 interface AuthState {
@@ -88,6 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut();
     setSession(null);
     setProfile(null);
+    // Limpiar caché de people (ambas clases) + IDB legacy
+    await clearAllCache();
   };
 
   const value: AuthState = {

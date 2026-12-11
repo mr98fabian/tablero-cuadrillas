@@ -10,6 +10,7 @@ import { computeLayout } from '../lib/layout';
 import { BENCH, isCrew, type Layers, type Person } from '../lib/types';
 import { PHONE, useStore, useT } from '../store';
 import { AlertTally, BuildingDot, CertSummary, SpanBadge } from './Badges';
+import { useCanEdit } from './Chrome';
 import { buildingColor, buildingsOf, useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
 
@@ -203,6 +204,7 @@ function Parallax() {
 function Flow() {
   const t = useT();
   const mobile = useIsMobile();
+  const canEdit = useCanEdit();
   const { people, tree, roll } = useModel();
   const layers = useStore((s) => s.layers);
   const collapsedArr = useStore((s) => s.collapsed);
@@ -239,7 +241,7 @@ function Flow() {
           parentId: n.parent,
           width: n.w,
           height: n.h,
-          draggable: !mobile && !!p && p.role !== 'super' && p.role !== 'jefatura',
+          draggable: canEdit && !mobile && !!p && p.role !== 'super' && p.role !== 'jefatura',
           dragHandle: '.drag-handle',
           selectable: false,
           zIndex: p && isCrew(p.role) ? 2 : 1,
@@ -260,11 +262,11 @@ function Flow() {
             hasKids: kidsOf(tree, n.id).length > 0,
             selected: selectedId === n.id,
             pinned: pinnedId === n.id,
-            canDrag: !mobile && !!p && p.role !== 'super' && p.role !== 'jefatura',
+            canDrag: canEdit && !mobile && !!p && p.role !== 'super' && p.role !== 'jefatura',
           },
         };
       }),
-    [lay, tree, roll, layers, buildings, branch, collapsed, selectedId, pinnedId, mobile],
+    [lay, tree, roll, layers, buildings, branch, collapsed, selectedId, pinnedId, mobile, canEdit],
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState<CardNode>([]);
@@ -321,13 +323,14 @@ function Flow() {
 
   const onNodeDragStop = useCallback(
     (_: unknown, node: CardNode) => {
+      if (!canEdit) { setDrag(null); setDragging(false); return; }
       const target = drag?.id === node.id ? drag.target : null;
       setDrag(null);
       setDragging(false);
       if (target) movePerson(node.id, target);
       else setNodes(built); // fuera de un destino válido: no cambia nada, vuelve a su lugar
     },
-    [drag, movePerson, built, setNodes],
+    [drag, movePerson, built, setNodes, canEdit],
   );
 
   const layRef = useRef(lay);

@@ -2,6 +2,7 @@ import { headcount, kidsOf, pathTo } from '../lib/counts';
 import { BENCH, ROOT, type Person } from '../lib/types';
 import { useStore, useT } from '../store';
 import { AlertTally, SpanBadge } from './Badges';
+import { useCanEdit } from './Chrome';
 import { useModel } from './hooks';
 import { Icon } from './Icon';
 
@@ -15,6 +16,7 @@ export function ListView() {
   const select = useStore((s) => s.select);
   const set = useStore((s) => s.set);
   const layers = useStore((s) => s.layers);
+  const canEdit = useCanEdit();
 
   const inScope = (p: Person) => !scopeId || scopeId === p.id || pathTo(tree, p.id).some((a) => a.id === scopeId);
   const foremen = [...tree.byId.values()]
@@ -32,9 +34,11 @@ export function ListView() {
           {layers.alerts && !p.vacant && <AlertTally tally={roll.get(p.id)} />}
         </span>
       </button>
-      <button className="btn" onClick={() => set({ sheet: { type: 'move', id: p.id } })}>
-        <Icon name="move" /> {t('moveTo')}
-      </button>
+      {canEdit && (
+        <button className="btn" onClick={() => set({ sheet: { type: 'move', id: p.id } })}>
+          <Icon name="move" /> {t('moveTo')}
+        </button>
+      )}
     </li>
   );
 
@@ -53,9 +57,11 @@ export function ListView() {
           </button>
           <div className="lsec-tools">
             {span && <SpanBadge n={n} />}
-            <button className="btn" onClick={() => set({ sheet: { type: 'add', parentId: id } })}>
-              <Icon name="plus" /> {t('addHere')}
-            </button>
+            {canEdit && (
+              <button className="btn" onClick={() => set({ sheet: { type: 'add', parentId: id } })}>
+                <Icon name="plus" /> {t('addHere')}
+              </button>
+            )}
           </div>
         </div>
         {!closed && (list.length ? <ul>{list.map(row)}</ul> : <p className="empty-note">{t('emptyCrew')}</p>)}

@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "npx playwright test"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",
@@ -28,6 +30,7 @@
     "playwright": "^1.66.0",
     "typescript": "^7.0.2",
     "vite": "^6.4.6",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
   }
 }

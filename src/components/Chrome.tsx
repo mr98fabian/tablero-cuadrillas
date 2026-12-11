@@ -1,17 +1,17 @@
 import logo from '../assets/mmr-logo-blanco.png';
 import { useAuth } from '../lib/auth';
 import { pathTo } from '../lib/counts';
-import { isOnline as repoOnline } from '../lib/repository';
 import { BENCH, isCrew, type Layers } from '../lib/types';
 import { draftChanges, useStore, useT } from '../store';
 import { useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
 import { SearchBox } from './SearchBox';
 
-/** ¿El usuario puede editar? (admin u owner, y con conexión). */
+/** ¿El usuario puede editar? (admin u owner, y con conexión). Reactivo. */
 export function useCanEdit(): boolean {
-  const { role } = useAuth();
-  return (role === 'admin' || role === 'owner') && repoOnline;
+  const role = useStore((s) => s.role);
+  const online = useStore((s) => s.online);
+  return (role === 'admin' || role === 'owner') && online;
 }
 
 /** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. */

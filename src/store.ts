@@ -69,7 +69,12 @@ interface State extends Settings {
   focusId: string | null;
   selectedId: string | null;
   centerOn: { id: string; n: number } | null;
-  saveState: 'saved' | 'saving';
+  saveState: 'saved' | 'saving' | 'error';
+
+  /** Rol del usuario actual. */
+  role: AppRole | null;
+  /** Conexión a internet (reactivo). */
+  online: boolean;
 
   init: (role?: AppRole | null) => Promise<void>;
   t: (key: TKey, params?: Record<string, string | number>) => string;
@@ -94,9 +99,17 @@ interface State extends Settings {
 export const PHONE = '(max-width: 640px)';
 const isMobile = () => typeof window !== 'undefined' && window.matchMedia(PHONE).matches;
 
+/** ¿El rol permite mutar datos? */
+function canMutate(role: AppRole | null, online: boolean): boolean {
+  return (role === 'admin' || role === 'owner') && online;
+}
+
 export const useStore = create<State>((set, get) => {
   const active = () => get().draft ?? get().people;
   const t: State['t'] = (key, params) => tr(get().lang, key, params);
+
+  /** Guard: impide mutaciones si no es admin/owner online. */
+  const guardEdit = (): boolean => canMutate(get().role, get().online);
 
   /** Toda acción reversible pasa por aquí: guarda foto, aplica y ofrece Deshacer. */
   const commit = (next: Person[], text: string, extra: Partial<State> = {}, warn?: string) => {
@@ -109,6 +122,9 @@ export const useStore = create<State>((set, get) => {
       ...extra,
     });
   };
+
+  let unsubRealtime: (() => void) | null = null;
+  let unsubOnline: (() => void) | null = null;
 
   return {
     ready: false,
@@ -124,6 +140,8 @@ export const useStore = create<State>((set, get) => {
     selectedId: null,
     centerOn: null,
     saveState: 'saved',
+    role: null,
+    online: typeof navigator !== 'undefined' ? navigator.onLine : true,
     lang: 'es',
     theme: 'dark',
     layers: { counts: true, alerts: false, building: false, certs: false },
@@ -171,15 +189,37 @@ export const useStore = create<State>((set, get) => {
         isSample: useSample ? true : (settings?.isSample ?? false),
         scopeId,
         ready: true,
+        role: role ?? null,
+        online: repo.isOnline,
       });
+
+      // Desuscribir canal anterior antes de suscribir (evita duplicados al cambiar role)
+      if (unsubRealtime) { unsubRealtime(); unsubRealtime = null; }
 
       // Realtime: suscribirse a cambios para recargar datos.
       if (supabase && role) {
-        repo.subscribeRealtime(role, async () => {
+        unsubRealtime = repo.subscribeRealtime(role, async () => {
           const fresh = await repo.loadPeople(role);
           if (fresh) {
             repo.setLastSynced(fresh);
             useStore.setState({ people: fresh });
+          }
+        });
+      }
+
+      // Online listeners (una sola vez)
+      if (!unsubOnline) {
+        unsubOnline = repo.initOnlineListeners((online) => {
+          useStore.setState({ online });
+          // Al volver online, recargar datos
+          if (online) {
+            const r = useStore.getState().role;
+            repo.loadPeople(r).then((fresh) => {
+              if (fresh) {
+                repo.setLastSynced(fresh);
+                useStore.setState({ people: fresh, saveState: 'saved' });
+              }
+            });
           }
         });
       }
@@ -225,6 +265,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     movePerson: (id, target) => {
+      if (!guardEdit()) return;
       const s = get();
       const list = active();
       const tree = buildTree(list);
@@ -254,6 +295,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     addPeople: (names, ctx) => {
+      if (!guardEdit()) return;
       const clean = names.map((n) => n.trim()).filter(Boolean);
       if (!clean.length) return;
       const created: Person[] = clean.map((name) => ({ id: uid(), name, role: ctx.role, parentId: ctx.parentId, building: ctx.building, certs: [] }));
@@ -266,6 +308,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     updatePerson: (id, patch) => {
+      if (!guardEdit()) return;
       const list = active();
       const p = list.find((x) => x.id === id);
       if (!p) return;
@@ -276,6 +319,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     deletePerson: (id) => {
+      if (!guardEdit()) return;
       const list = active();
       const p = list.find((x) => x.id === id);
       if (!p) return;
@@ -287,6 +331,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     replaceAll: (raw, label, sample = false) => {
+      if (!guardEdit()) return;
       const list = ensureRoot(raw);
       const s = get();
       set({
@@ -303,11 +348,18 @@ export const useStore = create<State>((set, get) => {
       });
     },
 
-    appendAll: (list, label) => commit(ensureRoot([...active(), ...list]), label, { sheet: null }),
+    appendAll: (list, label) => {
+      if (!guardEdit()) return;
+      commit(ensureRoot([...active(), ...list]), label, { sheet: null });
+    },
 
-    startDraft: () => set({ draft: get().people, toast: { id: Date.now(), text: t('draftStarted'), undo: false } }),
+    startDraft: () => {
+      if (!guardEdit()) return;
+      set({ draft: get().people, toast: { id: Date.now(), text: t('draftStarted'), undo: false } });
+    },
 
     applyDraft: () => {
+      if (!guardEdit()) return;
       const s = get();
       if (!s.draft) return;
       set({
@@ -331,6 +383,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     undo: () => {
+      if (!guardEdit()) return;
       const s = get();
       const snap = s.undoStack[s.undoStack.length - 1];
       if (!snap) return;
@@ -385,10 +438,23 @@ useStore.subscribe((s, prev) => {
           isSample: x.isSample, checklist: x.checklist, view: x.view, orient: x.orient, branch: isMobile() ? x.scopeId : x.branch,
         }),
       ]);
-    } catch {
-      /* sin almacenamiento disponible */
+      useStore.setState({ saveState: 'saved' });
+    } catch (err) {
+      // Error al guardar en Supabase: no mentir "guardado"
+      useStore.setState({
+        saveState: 'error',
+        toast: { id: Date.now(), text: `No se pudo guardar: ${err instanceof Error ? err.message : 'error desconocido'}`, undo: false },
+      });
+      // Recargar datos del servidor para revertir estado local divergente
+      const role = useStore.getState().role;
+      try {
+        const fresh = await repo.loadPeople(role);
+        if (fresh) {
+          repo.setLastSynced(fresh);
+          useStore.setState({ people: fresh });
+        }
+      } catch { /* si falla recarga, ya mostramos el error */ }
     }
-    useStore.setState({ saveState: 'saved' });
   }, 200);
 });
 
