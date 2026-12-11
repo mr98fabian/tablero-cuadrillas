@@ -11,6 +11,7 @@
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",
     "@fontsource-variable/archivo": "^5.3.0",
+    "@supabase/supabase-js": "^2.120.0",
     "@xyflow/react": "^13.0.3",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
@@ -22,7 +23,9 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@vercel/node": "^39.0.1",
     "@vitejs/plugin-react": "^4.7.0",
+    "playwright": "^1.66.0",
     "typescript": "^7.0.2",
     "vite": "^6.4.6",
     "vite-plugin-pwa": "^2.0.0"

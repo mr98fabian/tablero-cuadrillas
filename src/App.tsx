@@ -7,16 +7,30 @@ import { DraftSheet } from './components/DraftSheet';
 import { ConfirmDialog, ToastHost } from './components/Feedback';
 import { ImportSheet } from './components/ImportSheet';
 import { ListView } from './components/ListView';
+import { LoginPage } from './components/LoginPage';
 import { MoreSheet } from './components/MoreSheet';
 import { MoveSheet } from './components/MoveSheet';
 import { EmptyState, Onboarding } from './components/Onboarding';
 import { PersonPanel } from './components/PersonPanel';
 import { PosterSheet } from './components/PosterSheet';
+import { SetupPending } from './components/SetupPending';
 import { TreeView } from './components/TreeView';
+import { UserPanel } from './components/UserPanel';
+import { useAuth } from './lib/auth';
+import { supabase } from './lib/supabase';
+import { isOnline as repoIsOnline, cachedAt } from './lib/repository';
 import { BENCH } from './lib/types';
 import { useStore } from './store';
 
-export default function App() {
+function OfflineBanner() {
+  const t = useStore.getState().t;
+  if (repoIsOnline || !cachedAt) return null;
+  const time = new Date(cachedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  return <div className="offline-banner" role="status">{t('offlineBanner', { time })}</div>;
+}
+
+function AppShell() {
+  const { role } = useAuth();
   const ready = useStore((s) => s.ready);
   const init = useStore((s) => s.init);
   const theme = useStore((s) => s.theme);
@@ -27,7 +41,7 @@ export default function App() {
   const selectedId = useStore((s) => s.selectedId);
   const mobile = useIsMobile();
 
-  useEffect(() => void init(), [init]);
+  useEffect(() => void init(role), [init, role]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = lang;
@@ -56,6 +70,7 @@ export default function App() {
   return (
     <div className="app">
       <Header />
+      <OfflineBanner />
       <DraftBanner />
       <Toolbar />
       {mobile && !empty && <Onboarding compact />}
@@ -73,8 +88,25 @@ export default function App() {
       {sheet?.type === 'more' && <MoreSheet />}
       {sheet?.type === 'draft' && <DraftSheet />}
       {sheet?.type === 'search' && <SearchSheet forMove={sheet.forMove} />}
+      {sheet?.type === 'users' && <UserPanel onClose={() => useStore.getState().set({ sheet: null })} />}
       <ToastHost />
       <ConfirmDialog />
     </div>
   );
+}
+
+export default function App() {
+  const { loading, session } = useAuth();
+
+  // Sin Supabase configurado → pantalla de setup
+  if (!supabase) return <SetupPending />;
+
+  // Cargando sesión
+  if (loading) return <div className="boot" />;
+
+  // Sin sesión → login
+  if (!session) return <LoginPage />;
+
+  // Autenticado → app
+  return <AppShell />;
 }

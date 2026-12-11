@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { certStatus, type Alert } from '../lib/alerts';
+import { useAuth } from '../lib/auth';
 import { headcount, initials, inBench, ratio } from '../lib/counts';
+import { isOnline as repoOnline } from '../lib/repository';
 import { routeOf } from '../lib/search';
 import { BENCH, CERT_TYPES, ROLES, isCrew, type Person } from '../lib/types';
 import { useStore, useT } from '../store';
@@ -39,6 +41,8 @@ function InlineText({ value, onSave, label, big }: { value: string; onSave: (v: 
 
 export function PersonPanel() {
   const t = useT();
+  const { role } = useAuth();
+  const canEdit = (role === 'admin' || role === 'owner') && repoOnline;
   const { people, tree, alerts } = useModel();
   const id = useStore((s) => s.selectedId);
   const pinnedId = useStore((s) => s.pinnedId);
@@ -98,7 +102,7 @@ export function PersonPanel() {
       <div className="panel-head">
         <span className={'avatar xl r-' + p.role}>{p.vacant ? '+' : initials(p.name)}</span>
         <div className="grow">
-          {p.vacant ? <div className="pname">{t('vacant')}</div> : <InlineText big value={p.name} label={t('f_name')} onSave={(name) => update(p.id, { name })} />}
+          {p.vacant ? <div className="pname">{t('vacant')}</div> : canEdit ? <InlineText big value={p.name} label={t('f_name')} onSave={(name) => update(p.id, { name })} /> : <div className="pname">{p.name}</div>}
           <div className="p-meta">
             {t(`role_${p.role}`)}
             {p.title ? ` · ${p.title}` : ''}
@@ -111,7 +115,7 @@ export function PersonPanel() {
       </div>
 
       <div className="panel-body">
-        {!head && (
+        {canEdit && !head && (
           <button className="btn primary big" data-autofocus onClick={() => set({ sheet: { type: 'move', id: p.id } })}>
             <Icon name="move" /> {t('moveTo')}
           </button>
@@ -137,18 +141,20 @@ export function PersonPanel() {
             <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={t('circuits')}>
               <i style={{ transform: `scaleX(${Math.min(pct, 100) / 100})` }} />
             </div>
-            <div className="fields two">
-              <label>
-                <span>{t('circuitsDone')}</span>
-                <input type="number" min={0} inputMode="numeric" defaultValue={p.circuitsDone ?? 0} key={'d' + p.id + p.circuitsDone}
-                  onBlur={(e) => +e.target.value !== (p.circuitsDone ?? 0) && update(p.id, { circuitsDone: Math.max(0, +e.target.value || 0) })} />
-              </label>
-              <label>
-                <span>{t('circuitsAssigned')}</span>
-                <input type="number" min={0} inputMode="numeric" defaultValue={p.circuitsAssigned ?? 0} key={'a' + p.id + p.circuitsAssigned}
-                  onBlur={(e) => +e.target.value !== (p.circuitsAssigned ?? 0) && update(p.id, { circuitsAssigned: Math.max(0, +e.target.value || 0) })} />
-              </label>
-            </div>
+            {canEdit && (
+              <div className="fields two">
+                <label>
+                  <span>{t('circuitsDone')}</span>
+                  <input type="number" min={0} inputMode="numeric" defaultValue={p.circuitsDone ?? 0} key={'d' + p.id + p.circuitsDone}
+                    onBlur={(e) => +e.target.value !== (p.circuitsDone ?? 0) && update(p.id, { circuitsDone: Math.max(0, +e.target.value || 0) })} />
+                </label>
+                <label>
+                  <span>{t('circuitsAssigned')}</span>
+                  <input type="number" min={0} inputMode="numeric" defaultValue={p.circuitsAssigned ?? 0} key={'a' + p.id + p.circuitsAssigned}
+                    onBlur={(e) => +e.target.value !== (p.circuitsAssigned ?? 0) && update(p.id, { circuitsAssigned: Math.max(0, +e.target.value || 0) })} />
+                </label>
+              </div>
+            )}
           </section>
         )}
         {(p.role === 'super' || p.role === 'gf') && (
@@ -179,74 +185,80 @@ export function PersonPanel() {
                   <li key={c.type + i}>
                     <span className="cert-name">{c.type}</span>
                     <St level={s.level}>{txt}</St>
-                    <button className="btn small" onClick={() => update(p.id, { certs: p.certs.filter((_, j) => j !== i) })}>
-                      <Icon name="x" size={18} /> {t('remove')}
-                    </button>
+                    {canEdit && (
+                      <button className="btn small" onClick={() => update(p.id, { certs: p.certs.filter((_, j) => j !== i) })}>
+                        <Icon name="x" size={18} /> {t('remove')}
+                      </button>
+                    )}
                   </li>
                 );
               })}
             </ul>
-            <div className="add-cert">
-              <label><span className="sr">{t('certType')}</span>
-                <select value={certType} onChange={(e) => setCertType(e.target.value)}>
-                  {CERT_TYPES.map((c) => <option key={c}>{c}</option>)}
-                </select>
-              </label>
-              <label><span className="sr">{t('certDate')}</span>
-                <input type="date" value={certDate} onChange={(e) => setCertDate(e.target.value)} aria-label={t('certDate')} />
-              </label>
-              <button className="btn" onClick={() => { update(p.id, { certs: [...p.certs.filter((c) => c.type !== certType), { type: certType, expires: certDate || null }] }); setCertDate(''); }}>
-                <Icon name="plus" /> {t('addCert')}
-              </button>
-            </div>
+            {canEdit && (
+              <div className="add-cert">
+                <label><span className="sr">{t('certType')}</span>
+                  <select value={certType} onChange={(e) => setCertType(e.target.value)}>
+                    {CERT_TYPES.map((c) => <option key={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label><span className="sr">{t('certDate')}</span>
+                  <input type="date" value={certDate} onChange={(e) => setCertDate(e.target.value)} aria-label={t('certDate')} />
+                </label>
+                <button className="btn" onClick={() => { update(p.id, { certs: [...p.certs.filter((c) => c.type !== certType), { type: certType, expires: certDate || null }] }); setCertDate(''); }}>
+                  <Icon name="plus" /> {t('addCert')}
+                </button>
+              </div>
+            )}
           </section>
         )}
 
-        <section>
-          <h3>{t('editData')}</h3>
-        <div className="fields">
-          {!p.vacant && (
-            <label className="span2">
-              <span>{t('f_title')}</span>
-              <input defaultValue={p.title ?? ''} key={'t' + p.id + (p.title ?? '')} placeholder={t('titlePh')}
-                onBlur={(e) => e.target.value.trim() !== (p.title ?? '') && update(p.id, { title: e.target.value.trim() || undefined })} />
-            </label>
-          )}
-          {!head && (
+        {canEdit && (
+          <section>
+            <h3>{t('editData')}</h3>
+          <div className="fields">
+            {!p.vacant && (
+              <label className="span2">
+                <span>{t('f_title')}</span>
+                <input defaultValue={p.title ?? ''} key={'t' + p.id + (p.title ?? '')} placeholder={t('titlePh')}
+                  onBlur={(e) => e.target.value.trim() !== (p.title ?? '') && update(p.id, { title: e.target.value.trim() || undefined })} />
+              </label>
+            )}
+            {!head && (
+              <label>
+                <span>{t('f_role')}</span>
+                <select value={p.role} onChange={(e) => update(p.id, { role: e.target.value as Person['role'] })}>
+                  {ROLES.filter((x) => x !== 'jefatura').map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
+                </select>
+              </label>
+            )}
             <label>
-              <span>{t('f_role')}</span>
-              <select value={p.role} onChange={(e) => update(p.id, { role: e.target.value as Person['role'] })}>
-                {ROLES.filter((x) => x !== 'jefatura').map((x) => <option key={x} value={x}>{t(`role_${x}`)}</option>)}
-              </select>
+              <span>{t('f_building')}</span>
+              <input list="bldgs" defaultValue={p.building} key={p.id + p.building} onBlur={(e) => e.target.value.trim() !== p.building && update(p.id, { building: e.target.value.trim() })} />
+              <datalist id="bldgs">{buildings.map((b) => <option key={b} value={b} />)}</datalist>
             </label>
-          )}
-          <label>
-            <span>{t('f_building')}</span>
-            <input list="bldgs" defaultValue={p.building} key={p.id + p.building} onBlur={(e) => e.target.value.trim() !== p.building && update(p.id, { building: e.target.value.trim() })} />
-            <datalist id="bldgs">{buildings.map((b) => <option key={b} value={b} />)}</datalist>
-          </label>
-          {!p.vacant && (
-            <label>
-              <span>{t('f_nickname')}</span>
-              <input defaultValue={p.nickname ?? ''} key={p.id + (p.nickname ?? '')} onBlur={(e) => e.target.value.trim() !== (p.nickname ?? '') && update(p.id, { nickname: e.target.value.trim() || undefined })} />
-            </label>
-          )}
-          {!p.vacant && (
-            <label>
-              <span>{t('f_phone')}</span>
-              <input type="tel" defaultValue={p.phone ?? ''} key={p.id + (p.phone ?? '')} onBlur={(e) => e.target.value.trim() !== (p.phone ?? '') && update(p.id, { phone: e.target.value.trim() || undefined })} />
-            </label>
-          )}
-        </div>
-        </section>
+            {!p.vacant && (
+              <label>
+                <span>{t('f_nickname')}</span>
+                <input defaultValue={p.nickname ?? ''} key={p.id + (p.nickname ?? '')} onBlur={(e) => e.target.value.trim() !== (p.nickname ?? '') && update(p.id, { nickname: e.target.value.trim() || undefined })} />
+              </label>
+            )}
+            {!p.vacant && (
+              <label>
+                <span>{t('f_phone')}</span>
+                <input type="tel" defaultValue={p.phone ?? ''} key={p.id + (p.phone ?? '')} onBlur={(e) => e.target.value.trim() !== (p.phone ?? '') && update(p.id, { phone: e.target.value.trim() || undefined })} />
+              </label>
+            )}
+          </div>
+          </section>
+        )}
 
         <div className="panel-actions">
-          {!crew && (
+          {canEdit && !crew && (
             <button className="btn big" onClick={() => set({ sheet: { type: 'add', parentId: p.id } })}>
               <Icon name="plus" /> {t('addHere')}
             </button>
           )}
-          {p.vacant && (
+          {canEdit && p.vacant && (
             <button className="btn big" onClick={() => update(p.id, { vacant: false, name: t('newPerson') })}>
               <Icon name="users" /> {t('fillVacant')}
             </button>
@@ -258,18 +270,20 @@ export function PersonPanel() {
           )}
         </div>
 
-        <div className="danger-zone">
-          {p.role !== 'super' && !head && !benched && (
-            <button className="btn" onClick={() => move(p.id, BENCH)}>
-              <Icon name="users" /> {t('sendToBench')}
-            </button>
-          )}
-          {!head && (
-            <button className="btn danger" onClick={askDelete}>
-              <Icon name="trash" /> {p.vacant ? t('deleteVacant') : t('deletePerson')}
-            </button>
-          )}
-        </div>
+        {canEdit && (
+          <div className="danger-zone">
+            {p.role !== 'super' && !head && !benched && (
+              <button className="btn" onClick={() => move(p.id, BENCH)}>
+                <Icon name="users" /> {t('sendToBench')}
+              </button>
+            )}
+            {!head && (
+              <button className="btn danger" onClick={askDelete}>
+                <Icon name="trash" /> {p.vacant ? t('deleteVacant') : t('deletePerson')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );

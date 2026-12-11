@@ -699,3 +699,74 @@ ul.certs .btn { grid-row: 1 / span 2; grid-column: 2; }
 .pbench { flex: none; }
 .k-poster .pbox { max-width: none; }
 .k-poster .pfore .pbox, .k-poster .pstack, .k-poster li > .pbox.l-gf { overflow-wrap: anywhere; }
+
+/* ───────── Login ───────── */
+.login-page {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100dvh; background: var(--bg); padding: 1rem;
+}
+.login-card {
+  background: var(--surface); border-radius: var(--radius); padding: 2rem;
+  width: min(400px, 100%); text-align: center;
+}
+.login-logo { height: 48px; margin-bottom: 1rem; }
+.login-card h1 { margin: 0 0 .25rem; font-size: 1.5rem; color: var(--text); }
+.login-sub { margin: 0 0 1.5rem; color: var(--text2); font-size: .875rem; }
+.login-card label { display: block; text-align: left; margin-bottom: 1rem; }
+.login-card label > span { display: block; font-size: .8rem; color: var(--text2); margin-bottom: .25rem; }
+.login-card input {
+  width: 100%; padding: .6rem .75rem; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  font-size: .95rem;
+}
+.login-card input:focus { outline: 2px solid var(--act); outline-offset: -1px; }
+.login-error {
+  color: var(--crit); font-size: .85rem; margin: 0 0 .75rem;
+  padding: .5rem; background: color-mix(in srgb, var(--crit) 10%, transparent);
+  border-radius: 8px;
+}
+.login-card .btn.primary { width: 100%; margin-top: .5rem; }
+.setup-pending { text-align: left; margin-top: 1rem; }
+.setup-pending p { margin: .5rem 0; color: var(--text2); font-size: .875rem; line-height: 1.5; }
+.setup-pending code { background: var(--bg); padding: .15rem .4rem; border-radius: 4px; font-size: .8rem; }
+
+/* ───────── Offline banner ───────── */
+.offline-banner {
+  background: var(--warn); color: #000; text-align: center;
+  padding: .4rem; font-size: .85rem; font-weight: 600;
+}
+
+/* ───────── Auth bar (header) ───────── */
+.auth-bar {
+  display: flex; align-items: center; gap: .5rem; margin-left: auto; padding-left: .5rem;
+  flex-shrink: 0; font-size: .8rem;
+}
+.auth-name { color: var(--text2); white-space: nowrap; }
+.auth-name small { opacity: .7; }
+
+/* ───────── User panel ───────── */
+.user-list { display: flex; flex-direction: column; gap: .5rem; margin-bottom: 1rem; }
+.user-row {
+  display: flex; align-items: center; gap: .5rem;
+  padding: .5rem .75rem; background: var(--surface2); border-radius: 8px;
+}
+.user-row.inactive { opacity: .5; }
+.user-name { flex: 1; font-weight: 500; }
+.user-row select { padding: .25rem; border-radius: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+.user-invite { margin-top: 1rem; }
+.user-invite h4 { margin: 0 0 .5rem; }
+.user-msg { margin-top: .5rem; font-size: .85rem; color: var(--ok); padding: .5rem; background: color-mix(in srgb, var(--ok) 10%, transparent); border-radius: 8px; }
+
+/* ───────── Audit log ───────── */
+.audit-list { display: flex; flex-direction: column; gap: .25rem; max-height: 300px; overflow-y: auto; }
+.audit-row {
+  display: flex; gap: .75rem; align-items: center;
+  padding: .4rem .6rem; background: var(--surface2); border-radius: 6px; font-size: .8rem;
+}
+.audit-date { color: var(--text2); flex-shrink: 0; }
+.audit-action { font-weight: 600; text-transform: uppercase; font-size: .7rem; padding: .1rem .4rem; border-radius: 4px; }
+.a-insert { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.a-update { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.a-delete { background: color-mix(in srgb, var(--crit) 20%, transparent); color: var(--crit); }
+.audit-entity { color: var(--text2); }
+.audit-name { flex: 1; }

@@ -5,6 +5,8 @@ import { buildTree, firstSuper, headcount, lastName, parentKey, pathTo, superOf 
 import { ensureRoot } from './lib/migrate';
 import { tr, type Lang, type TKey } from './lib/i18n';
 import * as repo from './lib/repository';
+import { supabase } from './lib/supabase';
+import type { AppRole } from './lib/supabase';
 import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
 
 interface Snapshot {
@@ -28,7 +30,8 @@ export type Sheet =
   | { type: 'poster' }
   | { type: 'more' }
   | { type: 'draft' }
-  | { type: 'search'; forMove?: boolean };
+  | { type: 'search'; forMove?: boolean }
+  | { type: 'users' };
 
 export interface Confirm {
   title: string;
@@ -68,7 +71,7 @@ interface State extends Settings {
   centerOn: { id: string; n: number } | null;
   saveState: 'saved' | 'saving';
 
-  init: () => Promise<void>;
+  init: (role?: AppRole | null) => Promise<void>;
   t: (key: TKey, params?: Record<string, string | number>) => string;
   set: (patch: Partial<State>) => void;
   select: (id: string | null) => void;
@@ -135,18 +138,20 @@ export const useStore = create<State>((set, get) => {
     t,
     set: (patch) => set(patch),
 
-    init: async () => {
+    init: async (role?: AppRole | null) => {
       let people: Person[] | undefined;
       let draft: Person[] | null | undefined;
       let settings: Partial<Settings> | undefined;
       try {
-        [people, draft, settings] = await Promise.all([repo.loadPeople(), repo.loadDraft(), repo.loadSettings<Partial<Settings>>()]);
+        [people, draft, settings] = await Promise.all([repo.loadPeople(role), repo.loadDraft(), repo.loadSettings<Partial<Settings>>()]);
       } catch {
         /* sin IndexedDB (modo privado): se trabaja en memoria */
       }
       const first = !people;
-      // Datos de una versión anterior: se agrega la jefatura y se le cuelgan los supers sueltos.
-      const list = ensureRoot(people ?? makeSampleData());
+      // Sin Supabase y sin datos locales: datos de ejemplo.
+      const useSample = !supabase && first;
+      const list = ensureRoot(people ?? (useSample ? makeSampleData() : []));
+      repo.setLastSynced(list);
       const tree = buildTree(list);
       const params = new URLSearchParams(location.search);
       const want = params.get('rama');
@@ -163,10 +168,21 @@ export const useStore = create<State>((set, get) => {
         pinnedId: pinned,
         people: list,
         draft: draft ?? null,
-        isSample: first ? true : (settings?.isSample ?? false),
+        isSample: useSample ? true : (settings?.isSample ?? false),
         scopeId,
         ready: true,
       });
+
+      // Realtime: suscribirse a cambios para recargar datos.
+      if (supabase && role) {
+        repo.subscribeRealtime(role, async () => {
+          const fresh = await repo.loadPeople(role);
+          if (fresh) {
+            repo.setLastSynced(fresh);
+            useStore.setState({ people: fresh });
+          }
+        });
+      }
     },
 
     select: (id) => set({ selectedId: id, focusId: id }),
