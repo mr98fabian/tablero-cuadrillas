@@ -80,6 +80,31 @@ const es = {
   doneWord: 'hecho', pendingWord: 'pendiente',
   emptyTitle: 'Aún no hay nadie en el tablero', emptyBody: 'Aquí aparecerá tu organigrama: quién está con quién y en qué edificio. Empieza con una persona o carga tu lista completa.',
   addedOne: 'Se agregó a {name}', addedMany: 'Se agregaron {n} personas', updated: 'Cambios guardados: {name}', deleted: 'Se borró a {name}', undone: 'Listo, deshecho',
+  // Auth & roles
+  loginEmail: 'Correo electrónico', loginPassword: 'Contraseña', loginAction: 'Iniciar sesión', loginLoading: 'Entrando…',
+  logout: 'Cerrar sesión', logoutConfirm: '¿Cerrar sesión?',
+  noPermission: 'No tienes permiso para esta acción.',
+  offlineBanner: 'Sin conexión — datos de las {time}', offlineNoEdit: 'Editar requiere conexión a internet.',
+  // User management (owner)
+  userPanelTitle: 'Usuarios y auditoría', userManage: 'Usuarios', userInvite: 'Invitar usuario',
+  userName: 'Nombre', userRole: 'Rol', userCreate: 'Crear usuario',
+  userDeactivate: 'Desactivar', userActivate: 'Activar',
+  auditTitle: 'Registro de cambios', auditEmpty: 'Sin cambios registrados todavía.',
+  backupExport: 'Exportar respaldo', connectedAs: 'Conectado como {name}',
+  // Signup
+  signupAction: 'Crear cuenta', switchToSignup: '¿No tienes cuenta? Crear una', switchToLogin: 'Ya tengo cuenta — Iniciar sesión',
+  signupSuccess: 'Revisa tu correo para confirmar. Tu cuenta quedará pendiente de aprobación del owner.',
+  signupAlreadyExists: 'Ya existe una cuenta con ese correo.',
+  signupNamePh: 'Tu nombre completo',
+  // Pending approval
+  pendingTitle: 'Acceso pendiente de aprobación',
+  pendingBody: 'El owner debe activar tu cuenta antes de que puedas ver el organigrama.',
+  // User panel (owner)
+  userGuide: 'La persona crea su cuenta en «Crear cuenta» y aquí la activas con el rol que necesite.',
+  userPending: 'Pendientes de activación', userActive: 'Usuarios activos',
+  activateAsViewer: 'Activar como Viewer', activateAsAdmin: 'Activar como Admin',
+  // Save error
+  saveError: 'No se pudo guardar',
 };
 
 export type TKey = keyof typeof es;
@@ -166,6 +191,31 @@ const en: Record<TKey, string> = {
   doneWord: 'done', pendingWord: 'to do',
   emptyTitle: 'No one on the board yet', emptyBody: 'Your org chart will show up here: who is with whom and in which building. Start with one person or load your full list.',
   addedOne: '{name} was added', addedMany: '{n} people were added', updated: 'Changes saved: {name}', deleted: '{name} was deleted', undone: 'Done, undone',
+  // Auth & roles
+  loginEmail: 'Email', loginPassword: 'Password', loginAction: 'Sign in', loginLoading: 'Signing in…',
+  logout: 'Sign out', logoutConfirm: 'Sign out?',
+  noPermission: 'You do not have permission for this action.',
+  offlineBanner: 'Offline — data from {time}', offlineNoEdit: 'Editing requires an internet connection.',
+  // User management (owner)
+  userPanelTitle: 'Users & audit log', userManage: 'Users', userInvite: 'Invite user',
+  userName: 'Name', userRole: 'Role', userCreate: 'Create user',
+  userDeactivate: 'Deactivate', userActivate: 'Activate',
+  auditTitle: 'Change log', auditEmpty: 'No changes recorded yet.',
+  backupExport: 'Export backup', connectedAs: 'Signed in as {name}',
+  // Signup
+  signupAction: 'Create account', switchToSignup: "Don't have an account? Create one", switchToLogin: 'Already have an account — Sign in',
+  signupSuccess: 'Check your email to confirm. Your account will be pending owner approval.',
+  signupAlreadyExists: 'An account with that email already exists.',
+  signupNamePh: 'Your full name',
+  // Pending approval
+  pendingTitle: 'Access pending approval',
+  pendingBody: 'The owner must activate your account before you can see the org chart.',
+  // User panel (owner)
+  userGuide: 'The person creates their account via "Create account" and you activate them here with the role they need.',
+  userPending: 'Pending activation', userActive: 'Active users',
+  activateAsViewer: 'Activate as Viewer', activateAsAdmin: 'Activate as Admin',
+  // Save error
+  saveError: 'Could not save',
 };
 
 export type Lang = 'es' | 'en';

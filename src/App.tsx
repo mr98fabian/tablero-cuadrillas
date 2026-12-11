@@ -7,16 +7,50 @@ import { DraftSheet } from './components/DraftSheet';
 import { ConfirmDialog, ToastHost } from './components/Feedback';
 import { ImportSheet } from './components/ImportSheet';
 import { ListView } from './components/ListView';
+import { LoginPage } from './components/LoginPage';
 import { MoreSheet } from './components/MoreSheet';
 import { MoveSheet } from './components/MoveSheet';
 import { EmptyState, Onboarding } from './components/Onboarding';
 import { PersonPanel } from './components/PersonPanel';
 import { PosterSheet } from './components/PosterSheet';
+import { SetupPending } from './components/SetupPending';
 import { TreeView } from './components/TreeView';
+import { UserPanel } from './components/UserPanel';
+import { useAuth } from './lib/auth';
+import { supabase } from './lib/supabase';
 import { BENCH } from './lib/types';
 import { useStore } from './store';
 
-export default function App() {
+function OfflineBanner() {
+  const online = useStore((s) => s.online);
+  const cachedAt = useStore((s) => s.cachedAt);
+  const t = useStore.getState().t;
+  if (online) return null;
+  const time = cachedAt ? new Date(cachedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+  return <div className="offline-banner" role="status">{t('offlineBanner', { time })}</div>;
+}
+
+/** Pantalla para usuarios autenticados cuyo perfil está inactivo o no existe. */
+function PendingApproval() {
+  const { profile, user, signOut } = useAuth();
+  const t = useStore.getState().t;
+  const nombre = profile?.nombre ?? user?.email ?? '';
+  return (
+    <div className="login-page">
+      <div className="login-card" style={{ textAlign: 'center' }}>
+        <h2>{t('pendingTitle')}</h2>
+        <p style={{ margin: '1rem 0' }}>{nombre}</p>
+        <p style={{ opacity: 0.7 }}>{t('pendingBody')}</p>
+        <button className="btn primary big" style={{ marginTop: '1.5rem' }} onClick={signOut}>
+          {t('logout')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AppShell() {
+  const { role } = useAuth();
   const ready = useStore((s) => s.ready);
   const init = useStore((s) => s.init);
   const theme = useStore((s) => s.theme);
@@ -27,7 +61,7 @@ export default function App() {
   const selectedId = useStore((s) => s.selectedId);
   const mobile = useIsMobile();
 
-  useEffect(() => void init(), [init]);
+  useEffect(() => void init(role), [init, role]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = lang;
@@ -56,6 +90,7 @@ export default function App() {
   return (
     <div className="app">
       <Header />
+      <OfflineBanner />
       <DraftBanner />
       <Toolbar />
       {mobile && !empty && <Onboarding compact />}
@@ -73,8 +108,28 @@ export default function App() {
       {sheet?.type === 'more' && <MoreSheet />}
       {sheet?.type === 'draft' && <DraftSheet />}
       {sheet?.type === 'search' && <SearchSheet forMove={sheet.forMove} />}
+      {sheet?.type === 'users' && <UserPanel onClose={() => useStore.getState().set({ sheet: null })} />}
       <ToastHost />
       <ConfirmDialog />
     </div>
   );
+}
+
+export default function App() {
+  const { loading, session, profile } = useAuth();
+
+  // Sin Supabase configurado → pantalla de setup
+  if (!supabase) return <SetupPending />;
+
+  // Cargando sesión
+  if (loading) return <div className="boot" />;
+
+  // Sin sesión → login
+  if (!session) return <LoginPage />;
+
+  // Sesión pero sin perfil activo → pantalla de pendiente
+  if (!profile || !profile.activo) return <PendingApproval />;
+
+  // Autenticado con perfil activo → app
+  return <AppShell />;
 }

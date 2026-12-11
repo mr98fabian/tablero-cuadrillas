@@ -1,4 +1,5 @@
 import logo from '../assets/mmr-logo-blanco.png';
+import { useAuth } from '../lib/auth';
 import { pathTo } from '../lib/counts';
 import { BENCH, isCrew, type Layers } from '../lib/types';
 import { draftChanges, useStore, useT } from '../store';
@@ -6,11 +7,20 @@ import { useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
 import { SearchBox } from './SearchBox';
 
-/** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. */
+/** ¿El usuario puede editar? (admin u owner, y con conexión). Reactivo. */
+export function useCanEdit(): boolean {
+  const role = useStore((s) => s.role);
+  const online = useStore((s) => s.online);
+  return (role === 'admin' || role === 'owner') && online;
+}
+
+/** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. Oculto para viewer. */
 export function SaveState() {
   const t = useT();
   const mobile = useIsMobile();
+  const canEdit = useCanEdit();
   const state = useStore((s) => s.saveState);
+  if (!canEdit) return null;
   const full = state === 'saving' ? t('saving') : mobile ? t('savedPhone') : t('savedPc');
   return (
     <span className="save-state" role="status" title={full}>
@@ -27,17 +37,22 @@ export function Actions() {
   const set = useStore((s) => s.set);
   const undo = useStore((s) => s.undo);
   const canUndo = useStore((s) => s.undoStack.length > 0);
+  const canEdit = useCanEdit();
   return (
     <nav className="actions" aria-label={t('actions')}>
-      <button className="btn primary" onClick={() => set({ sheet: { type: 'add' } })}>
-        <Icon name="plus" /> {t('addPerson')}
-      </button>
+      {canEdit && (
+        <button className="btn primary" onClick={() => set({ sheet: { type: 'add' } })}>
+          <Icon name="plus" /> {t('addPerson')}
+        </button>
+      )}
       <button className="btn" onClick={() => set({ sheet: { type: 'poster' } })}>
         <Icon name="print" /> {t('printPoster')}
       </button>
-      <button className="btn" onClick={undo} disabled={!canUndo}>
-        <Icon name="undo" /> {t('undo')}
-      </button>
+      {canEdit && (
+        <button className="btn" onClick={undo} disabled={!canUndo}>
+          <Icon name="undo" /> {t('undo')}
+        </button>
+      )}
       <button className="btn" onClick={() => set({ sheet: { type: 'more' } })}>
         <Icon name="more" /> {t('more')}
       </button>
@@ -53,17 +68,22 @@ export function BottomBar() {
   const selectedId = useStore((s) => s.selectedId);
   const sel = selectedId && selectedId !== BENCH ? tree.byId.get(selectedId) : undefined;
   const move = () => set({ sheet: sel && sel.role !== 'jefatura' ? { type: 'move', id: sel.id } : { type: 'search', forMove: true } });
+  const canEdit = useCanEdit();
   return (
     <nav className="bottom-bar" aria-label={t('actions')}>
       <button className="btn" onClick={() => set({ sheet: { type: 'search' } })}>
         <Icon name="search" /> {t('searchShort')}
       </button>
-      <button className="btn primary" onClick={() => set({ sheet: { type: 'add' } })}>
-        <Icon name="plus" /> {t('addPerson')}
-      </button>
-      <button className="btn" onClick={move}>
-        <Icon name="move" /> {t('moveTo')}
-      </button>
+      {canEdit && (
+        <button className="btn primary" onClick={() => set({ sheet: { type: 'add' } })}>
+          <Icon name="plus" /> {t('addPerson')}
+        </button>
+      )}
+      {canEdit && (
+        <button className="btn" onClick={move}>
+          <Icon name="move" /> {t('moveTo')}
+        </button>
+      )}
       <button className="btn" onClick={() => set({ sheet: { type: 'poster' } })}>
         <Icon name="print" /> {t('printPoster')}
       </button>
@@ -82,7 +102,8 @@ export function UndoFab() {
   const toast = useStore((s) => !!s.toast);
   const sheet = useStore((s) => !!s.sheet);
   const panel = useStore((s) => !!s.selectedId);
-  if (!canUndo || toast || sheet || panel) return null;
+  const canEdit = useCanEdit();
+  if (!canEdit || !canUndo || toast || sheet || panel) return null;
   return (
     <button className="btn undo-fab" onClick={undo}>
       <Icon name="undo" /> {t('undo')}
@@ -93,6 +114,8 @@ export function UndoFab() {
 export function Header() {
   const t = useT();
   const mobile = useIsMobile();
+  const { profile, role, signOut } = useAuth();
+  const set = useStore((s) => s.set);
   return (
     <header className="header">
       <div className="brand">
@@ -105,6 +128,17 @@ export function Header() {
       </div>
       {!mobile && <SearchBox />}
       {!mobile && <Actions />}
+      <div className="auth-bar">
+        {profile && <span className="auth-name" title={t('connectedAs', { name: profile.nombre })}>{profile.nombre} <small>({role})</small></span>}
+        {role === 'owner' && (
+          <button className="btn small" onClick={() => set({ sheet: { type: 'users' } })}>
+            <Icon name="users" size={18} />
+          </button>
+        )}
+        <button className="btn small" onClick={signOut} title={t('logout')}>
+          <Icon name="x" size={18} />
+        </button>
+      </div>
     </header>
   );
 }
@@ -173,6 +207,7 @@ export function LangButton() {
 export function Toolbar() {
   const t = useT();
   const mobile = useIsMobile();
+  const canEdit = useCanEdit();
   const { tree } = useModel();
   const scopeId = useStore((s) => s.scopeId);
   const focusId = useStore((s) => s.focusId);
@@ -251,7 +286,7 @@ export function Toolbar() {
         <div className="toolbar-right">
           <LayerSwitches />
           <SaveState />
-          {!draft && (
+          {canEdit && !draft && (
             <button className="btn" onClick={startDraft}>
               <Icon name="draft" /> {t('tryChanges')}
             </button>

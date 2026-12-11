@@ -1,10 +1,13 @@
 import { useRef } from 'react';
+import { useAuth } from '../lib/auth';
 import { makeSampleData } from '../data/sampleData';
 import { download, parseBackup } from '../lib/importExport';
 import { useInstall } from '../lib/install';
+import { isOnline as repoOnline } from '../lib/repository';
 import { useIsMobile } from './hooks';
 import { useStore, useT } from '../store';
-import { LayerSwitches } from './Chrome';
+import { useCanEdit, LayerSwitches } from './Chrome';
+import { BackupButton } from './UserPanel';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
@@ -14,6 +17,8 @@ export function MoreSheet() {
   const fileRef = useRef<HTMLInputElement>(null);
   const inst = useInstall();
   const mobile = useIsMobile();
+  const canEdit = useCanEdit();
+  const { role } = useAuth();
   const close = () => s.set({ sheet: null });
   const openBackup = async (file?: File) => {
     if (!file) return;
@@ -56,47 +61,57 @@ export function MoreSheet() {
           </button>
         </div>
       </section>
-      <section>
-        <h3>{t('planning')}</h3>
-        <div className="menu">
-          {s.draft ? (
-            <button className="btn big" onClick={() => s.set({ sheet: { type: 'draft' } })}><Icon name="draft" /> {t('reviewChanges')}</button>
-          ) : (
-            <button className="btn big" onClick={() => { s.startDraft(); close(); }}><Icon name="draft" /> {t('tryChanges')}</button>
-          )}
-        </div>
-        <p className="hint">{t('draftExplain')}</p>
-      </section>
-      <section>
-        <h3>{t('yourList')}</h3>
-        <div className="menu">
-          <button className="btn big" onClick={() => s.set({ sheet: { type: 'import' } })}><Icon name="upload" /> {t('loadList')}</button>
-          <button className="btn big" onClick={() => download(`cuadrillas-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ people: s.people }, null, 2), 'application/json')}>
-            <Icon name="download" /> {t('saveBackup')}
-          </button>
-          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => openBackup(e.target.files?.[0])} />
-          <button className="btn big" onClick={() => fileRef.current?.click()}><Icon name="upload" /> {t('openBackup')}</button>
-        </div>
-      </section>
+      {canEdit && (
+        <section>
+          <h3>{t('planning')}</h3>
+          <div className="menu">
+            {s.draft ? (
+              <button className="btn big" onClick={() => s.set({ sheet: { type: 'draft' } })}><Icon name="draft" /> {t('reviewChanges')}</button>
+            ) : (
+              <button className="btn big" onClick={() => { s.startDraft(); close(); }}><Icon name="draft" /> {t('tryChanges')}</button>
+            )}
+          </div>
+          <p className="hint">{t('draftExplain')}</p>
+        </section>
+      )}
+      {canEdit && (
+        <section>
+          <h3>{t('yourList')}</h3>
+          <div className="menu">
+            <button className="btn big" onClick={() => s.set({ sheet: { type: 'import' } })}><Icon name="upload" /> {t('loadList')}</button>
+            <button className="btn big" onClick={() => download(`cuadrillas-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ people: s.people }, null, 2), 'application/json')}>
+              <Icon name="download" /> {t('saveBackup')}
+            </button>
+            <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => openBackup(e.target.files?.[0])} />
+            <button className="btn big" onClick={() => fileRef.current?.click()}><Icon name="upload" /> {t('openBackup')}</button>
+          </div>
+        </section>
+      )}
+      {role === 'owner' && (
+        <section>
+          <h3>{t('backupExport')}</h3>
+          <div className="menu"><BackupButton /></div>
+        </section>
+      )}
       <section className="help">
         <h3>{t('help')}</h3>
-        <p className="privacy"><Icon name="ok" /> <b>{mobile ? t('privacyPhone') : t('privacyPc')}</b></p>
-        <p>{t('privacyMore')}</p>
         <ul className="plain">
           <li>{t('help1')}</li>
           <li>{t('help2')}</li>
           <li>{t('help3')}</li>
         </ul>
       </section>
-      <section className="danger-zone">
-        {s.isSample && s.people.length > 0 ? (
-          <button className="btn big danger" onClick={() => s.replaceAll([], t('sampleCleared'))}><Icon name="trash" /> {t('clearSample')}</button>
-        ) : s.people.length > 0 ? (
-          <button className="btn big danger" onClick={wipe}><Icon name="trash" /> {t('wipeAll')}</button>
-        ) : (
-          <button className="btn big" onClick={() => s.replaceAll(makeSampleData(), t('sampleLoaded'), true)}><Icon name="users" /> {t('loadSample')}</button>
-        )}
-      </section>
+      {canEdit && (
+        <section className="danger-zone">
+          {s.isSample && s.people.length > 0 ? (
+            <button className="btn big danger" onClick={() => s.replaceAll([], t('sampleCleared'))}><Icon name="trash" /> {t('clearSample')}</button>
+          ) : s.people.length > 0 ? (
+            <button className="btn big danger" onClick={wipe}><Icon name="trash" /> {t('wipeAll')}</button>
+          ) : (
+            <button className="btn big" onClick={() => s.replaceAll(makeSampleData(), t('sampleLoaded'), true)}><Icon name="users" /> {t('loadSample')}</button>
+          )}
+        </section>
+      )}
     </Sheet>
   );
 }
