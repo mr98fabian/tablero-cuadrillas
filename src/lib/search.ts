@@ -1,5 +1,5 @@
-import { pathTo, type Tree } from './counts';
-import type { Person } from './types';
+import { pathTo, type Tree } from './counts.js';
+import type { Person } from './types.js';
 
 export const norm = (s: string) =>
   s

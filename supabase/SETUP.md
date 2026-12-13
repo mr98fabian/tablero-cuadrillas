@@ -67,9 +67,24 @@ Sin `service_role` en el cliente ni en el repo: la invitación se hace solo desd
 3. Merge/deploy del front.
 4. Verificación anónima (ventana privada, sin sesión): «Entrar como observador» muestra el organigrama sin teléfonos/badges; en consola `fetch` a `/rest/v1/people` con la anon key devuelve 401/403 o `[]`; `rpc/get_people_public` devuelve datos sin `phone` ni badges; intentar `signUp` devuelve error.
 
+## MCP remoto de Ricardo (`/api/mcp`)
+
+Servidor MCP en una función de Vercel. Detalle completo en el reporte de la fase 2; kit para Ricardo en `docs/kit-ricardo-mcp.md`.
+
+1. **Después** de `schema.sql`, ejecutar `supabase/mcp.sql` (idempotente): tablas `mcp_tokens`, `mcp_rate`, `mcp_audit` con RLS sin policies y funciones solo para `service_role`.
+2. Variables en Vercel (Production), **nunca con prefijo `VITE_`**: `SUPABASE_SERVICE_ROLE_KEY` (secreta, marcar *Sensitive*); opcionales `SUPABASE_URL` (si falta usa `VITE_SUPABASE_URL`), `MCP_ALLOWED_ORIGINS`, `MCP_RATE_LIMIT_PER_MIN`.
+3. Deploy.
+4. Crear el token de Ricardo (lo hace Mijo, desde su máquina, con las dos variables en un archivo local ignorado por git, p. ej. `.env.mcp.local`):
+   ```
+   node --env-file=.env.mcp.local scripts/mcp-token.mjs create --email <correo-de-ricardo> --scopes read,write --label "Asistente de Ricardo"
+   ```
+   El token se imprime **una vez**. En la DB solo queda su hash. `list` muestra tokens (sin hash) y `revoke --id <uuid>` lo desactiva al instante.
+
+La clave de servidor salta RLS: el código del endpoint selecciona columnas explícitas (nunca `phone`) y la RPC `mcp_write_person` vuelve a exigir token vigente + scope `write` + perfil `admin` activo.
+
 ## Qué NO hacer
 
 - **Nunca commitear secretos.** Ni la URL ni la anon key van en el código. Solo en variables de entorno.
 - **Nunca compartir la anon key públicamente.** Va en variables de entorno del hosting, no en repos públicos ni mensajes.
 - **Nunca desactivar RLS.** Row Level Security está configurada en `schema.sql`. Desactivarla expone todos los datos a cualquier usuario autenticado.
-- **Nunca usar service_role desde el cliente.** Todo funciona con la anon key y RLS/security definer.
+- **Nunca usar service_role desde el cliente.** El front funciona con la anon key y RLS/security definer. La service role solo vive en las variables de Vercel para `/api/mcp` (y en el entorno local de Mijo al crear tokens), nunca con prefijo `VITE_`.

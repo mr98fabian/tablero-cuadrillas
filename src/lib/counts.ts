@@ -1,4 +1,4 @@
-import { BENCH, PARENT_ROLE, ROOT, isCrew, type Person } from './types';
+import { BENCH, PARENT_ROLE, ROOT, isCrew, type Person } from './types.js';
 
 export interface Tree {
   byId: Map<string, Person>;

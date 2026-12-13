@@ -1,5 +1,5 @@
-import { kidsOf, parentKey, type Tree } from './counts';
-import { BENCH, ROOT, isCrew, type Cert, type Person } from './types';
+import { kidsOf, parentKey, type Tree } from './counts.js';
+import { BENCH, ROOT, isCrew, type Cert, type Person } from './types.js';
 
 export type Level = 'ok' | 'warn' | 'crit';
 export type AlertKind = 'span' | 'certExpired' | 'certSoon' | 'noCpr' | 'noForeman' | 'behind' | 'missingReq';
