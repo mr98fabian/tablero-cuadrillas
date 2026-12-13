@@ -6,7 +6,8 @@ import { ensureRoot } from './lib/migrate';
 import { tr, type Lang, type TKey } from './lib/i18n';
 import * as repo from './lib/repository';
 import { supabase } from './lib/supabase';
-import type { AppRole } from './lib/supabase';
+import type { DataRole } from './lib/supabase';
+import { canEditRole } from './lib/permissions';
 import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
 
 interface Snapshot {
@@ -72,13 +73,13 @@ interface State extends Settings {
   saveState: 'saved' | 'saving' | 'error';
 
   /** Rol del usuario actual. */
-  role: AppRole | null;
+  role: DataRole | null;
   /** Conexión a internet (reactivo). */
   online: boolean;
   /** Hora ISO del último cache exitoso (para banner offline). */
   cachedAt: string | null;
 
-  init: (role?: AppRole | null) => Promise<void>;
+  init: (role?: DataRole | null) => Promise<void>;
   t: (key: TKey, params?: Record<string, string | number>) => string;
   set: (patch: Partial<State>) => void;
   select: (id: string | null) => void;
@@ -101,17 +102,13 @@ interface State extends Settings {
 export const PHONE = '(max-width: 640px)';
 const isMobile = () => typeof window !== 'undefined' && window.matchMedia(PHONE).matches;
 
-/** ¿El rol permite mutar datos? */
-function canMutate(role: AppRole | null, online: boolean): boolean {
-  return (role === 'admin' || role === 'owner') && online;
-}
 
 export const useStore = create<State>((set, get) => {
   const active = () => get().draft ?? get().people;
   const t: State['t'] = (key, params) => tr(get().lang, key, params);
 
-  /** Guard: impide mutaciones si no es admin/owner online. */
-  const guardEdit = (): boolean => canMutate(get().role, get().online);
+  /** Guard: impide mutaciones si no es admin (único editor) online. */
+  const guardEdit = (): boolean => canEditRole(get().role, get().online);
 
   /** Toda acción reversible pasa por aquí: guarda foto, aplica y ofrece Deshacer. */
   const commit = (next: Person[], text: string, extra: Partial<State> = {}, warn?: string) => {
@@ -159,7 +156,10 @@ export const useStore = create<State>((set, get) => {
     t,
     set: (patch) => set(patch),
 
-    init: async (role?: AppRole | null) => {
+    init: async (role?: DataRole | null) => {
+      // Al cambiar de rol/sesión no puede quedar nada del anterior en memoria (p. ej. datos de editor
+      // con teléfonos visibles para un observador): se vacía todo y se vuelve a cargar.
+      set({ ready: false, people: [], draft: null, undoStack: [], toast: null, sheet: null, confirm: null, selectedId: null, focusId: null, role: null });
       let loadResult: repo.LoadResult | undefined;
       let draft: Person[] | null | undefined;
       let settings: Partial<Settings> | undefined;
@@ -168,6 +168,8 @@ export const useStore = create<State>((set, get) => {
       } catch {
         /* sin IndexedDB (modo privado): se trabaja en memoria */
       }
+      // El borrador local es de editor (lleva teléfonos): solo el admin lo carga.
+      if (!canEditRole(role, true)) draft = null;
       const people = loadResult?.people;
       const loadedCachedAt = loadResult?.cachedAt ?? null;
       const first = !people;
@@ -437,8 +439,9 @@ useStore.subscribe((s, prev) => {
     const x = useStore.getState();
     try {
       await Promise.all([
-        repo.savePeople(x.people),
-        repo.saveDraft(x.draft),
+        repo.savePeople(x.people, x.role),
+        // El borrador es solo del editor: los demás roles no tocan el borrador guardado en el dispositivo
+        x.role === 'admin' ? repo.saveDraft(x.draft) : Promise.resolve(),
         repo.saveSettings({
           lang: x.lang, theme: x.theme, layers: x.layers, pinnedId: x.pinnedId, recents: x.recents, freq: x.freq,
           isSample: x.isSample, checklist: x.checklist, view: x.view, orient: x.orient, branch: isMobile() ? x.scopeId : x.branch,

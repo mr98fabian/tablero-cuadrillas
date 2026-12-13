@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { AddSheet } from './components/AddSheet';
-import { BottomBar, DraftBanner, Header, Toolbar, UndoFab } from './components/Chrome';
+import { BottomBar, DraftBanner, Header, Toolbar, UndoFab, useCanEdit } from './components/Chrome';
 import { useIsMobile } from './components/hooks';
 import { SearchSheet } from './components/SearchBox';
 import { DraftSheet } from './components/DraftSheet';
@@ -17,6 +17,7 @@ import { SetupPending } from './components/SetupPending';
 import { TreeView } from './components/TreeView';
 import { UserPanel } from './components/UserPanel';
 import { useAuth } from './lib/auth';
+import { canEditRole } from './lib/permissions';
 import { supabase } from './lib/supabase';
 import { BENCH } from './lib/types';
 import { useStore } from './store';
@@ -51,7 +52,9 @@ function PendingApproval() {
 
 function AppShell() {
   const { role } = useAuth();
+  const canEdit = useCanEdit();
   const ready = useStore((s) => s.ready);
+  const storeRole = useStore((s) => s.role);
   const init = useStore((s) => s.init);
   const theme = useStore((s) => s.theme);
   const lang = useStore((s) => s.lang);
@@ -78,7 +81,7 @@ function AppShell() {
         if (s.confirm) s.set({ confirm: null });
         else if (s.sheet) s.set({ sheet: null });
         else if (s.selectedId || s.focusId) s.select(null);
-      } else if (e.key.toLowerCase() === 'm' && !typing && !s.sheet && s.selectedId && s.selectedId !== BENCH) {
+      } else if (e.key.toLowerCase() === 'm' && !typing && !s.sheet && canEditRole(s.role, s.online) && s.selectedId && s.selectedId !== BENCH) {
         s.set({ sheet: { type: 'move', id: s.selectedId } });
       }
     };
@@ -86,7 +89,8 @@ function AppShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  if (!ready) return <div className="boot" />;
+  // No pintar nada hasta que el store corresponda al rol actual (evita datos de otra sesión)
+  if (!ready || storeRole !== role) return <div className="boot" />;
   return (
     <div className="app">
       <Header />
@@ -101,14 +105,14 @@ function AppShell() {
       </main>
       {mobile && <BottomBar />}
       {mobile && <UndoFab />}
-      {sheet?.type === 'move' && <MoveSheet id={sheet.id} />}
-      {sheet?.type === 'add' && <AddSheet parentId={sheet.parentId} />}
-      {sheet?.type === 'import' && <ImportSheet />}
+      {canEdit && sheet?.type === 'move' && <MoveSheet id={sheet.id} />}
+      {canEdit && sheet?.type === 'add' && <AddSheet parentId={sheet.parentId} />}
+      {canEdit && sheet?.type === 'import' && <ImportSheet />}
       {sheet?.type === 'poster' && <PosterSheet />}
       {sheet?.type === 'more' && <MoreSheet />}
-      {sheet?.type === 'draft' && <DraftSheet />}
-      {sheet?.type === 'search' && <SearchSheet forMove={sheet.forMove} />}
-      {sheet?.type === 'users' && <UserPanel onClose={() => useStore.getState().set({ sheet: null })} />}
+      {canEdit && sheet?.type === 'draft' && <DraftSheet />}
+      {sheet?.type === 'search' && <SearchSheet forMove={sheet.forMove && canEdit} />}
+      {role === 'owner' && sheet?.type === 'users' && <UserPanel onClose={() => useStore.getState().set({ sheet: null })} />}
       <ToastHost />
       <ConfirmDialog />
     </div>
@@ -116,7 +120,7 @@ function AppShell() {
 }
 
 export default function App() {
-  const { loading, session, profile } = useAuth();
+  const { loading, session, profile, isPublic } = useAuth();
 
   // Sin Supabase configurado → pantalla de setup
   if (!supabase) return <SetupPending />;
@@ -124,8 +128,8 @@ export default function App() {
   // Cargando sesión
   if (loading) return <div className="boot" />;
 
-  // Sin sesión → login
-  if (!session) return <LoginPage />;
+  // Sin sesión → observador público (solo lectura) o login
+  if (!session) return isPublic ? <AppShell /> : <LoginPage />;
 
   // Sesión pero sin perfil activo → pantalla de pendiente
   if (!profile || !profile.activo) return <PendingApproval />;

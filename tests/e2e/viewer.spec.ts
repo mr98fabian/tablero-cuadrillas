@@ -143,24 +143,34 @@ test.describe('Viewer mode', () => {
 });
 
 test.describe('Login page', () => {
-  test('shows login and signup toggle', async ({ page }) => {
-    // Don't mock session — go straight to the page
+  test('sin registro público y con botón de observador', async ({ page }) => {
     await page.route('**/realtime/**', (route) => route.abort());
     await page.goto('/');
     await page.waitForSelector('.login-page', { timeout: 10000 });
     await page.screenshot({ path: `${EVIDENCE}/04-login-page.png`, fullPage: true });
-    // Verify login form
     expect(await page.locator('button:has-text("Iniciar sesión")').count()).toBeGreaterThan(0);
-    // Click signup toggle
-    const signupLink = page.locator('button:has-text("Crear una")');
-    if (await signupLink.isVisible()) {
-      await signupLink.click();
-      await page.waitForTimeout(300);
-      await page.screenshot({ path: `${EVIDENCE}/05-signup-page.png`, fullPage: true });
-      // Verify signup form has name field
-      expect(await page.locator('input[autocomplete="name"]').count()).toBeGreaterThan(0);
-      expect(await page.locator('button:has-text("Crear cuenta")').count()).toBeGreaterThan(0);
-    }
+    // No hay forma de crear cuenta
+    expect(await page.locator('button:has-text("Crear")').count()).toBe(0);
+    expect(await page.locator('input[autocomplete="name"]').count()).toBe(0);
+    expect(await page.locator('button:has-text("Entrar como observador")').count()).toBe(1);
+  });
+
+  test('observador ve el organigrama sin edición ni teléfonos, y puede volver al login', async ({ page }) => {
+    await page.route('**/realtime/**', (route) => route.abort());
+    await page.route('**/rest/v1/rpc/get_people_public*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SAFE_PEOPLE) }),
+    );
+    await page.goto('/');
+    await page.click('button:has-text("Entrar como observador")');
+    await page.waitForSelector('.app', { timeout: 10000 });
+    await page.waitForSelector('.card-text', { timeout: 8000 });
+    expect(await page.textContent('body')).toContain('Ricardo MMR');
+    expect(await page.locator('button:has-text("Agregar")').count()).toBe(0);
+    expect(await page.locator('button:has-text("Deshacer")').count()).toBe(0);
+    expect(await page.locator('.drag-handle').count()).toBe(0);
+    expect(await page.locator('a[href^="tel:"]').count()).toBe(0);
+    await page.click('button:has-text("Volver al inicio de sesión")');
+    await page.waitForSelector('.login-page');
   });
 });
 

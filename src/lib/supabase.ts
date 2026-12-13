@@ -9,6 +9,9 @@ export const supabase: SupabaseClient | null =
 
 export type AppRole = 'owner' | 'admin' | 'viewer';
 
+/** Rol efectivo de datos: los de cuenta más 'public' (observador sin cuenta, solo lectura). */
+export type DataRole = AppRole | 'public';
+
 export interface Profile {
   user_id: string;
   nombre: string;

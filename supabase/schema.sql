@@ -128,6 +128,48 @@ end;
 $$;
 
 -- ==========================================================================
+-- 3b. FUNCIÓN RPC PÚBLICA PARA OBSERVADORES SIN CUENTA — get_people_public()
+-- ==========================================================================
+-- Ejecutable por anon y authenticated. Lista EXPLÍCITA de columnas (nunca to_jsonb(p)):
+--   • phone siempre null
+--   • certs sin 'Badge de sitio'
+--   • sin created_at / updated_at (la UI no los usa)
+-- Las tablas siguen cerradas a anon: esta función es la única puerta pública.
+
+create or replace function get_people_public()
+returns jsonb
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'id',                p.id,
+      'name',              p.name,
+      'nickname',          p.nickname,
+      'role',              p.role,
+      'title',             p.title,
+      'parent_id',         p.parent_id,
+      'building',          coalesce(p.building, ''),
+      'phone',             null,
+      'certs',             case
+                             when jsonb_typeof(p.certs) = 'array' then coalesce(
+                               (select jsonb_agg(c)
+                                  from jsonb_array_elements(p.certs) as c
+                                 where c ->> 'type' is distinct from 'Badge de sitio'),
+                               '[]'::jsonb)
+                             else '[]'::jsonb
+                           end,
+      'circuits_assigned', p.circuits_assigned,
+      'circuits_done',     p.circuits_done,
+      'vacant',            coalesce(p.vacant, false)
+    )
+  ), '[]'::jsonb)
+  from people p;
+$$;
+
+-- ==========================================================================
 -- 4. TRIGGER DE AUDITORÍA + BUMP DE VERSIÓN
 -- ==========================================================================
 
@@ -184,8 +226,9 @@ create trigger people_set_updated_at
 -- ==========================================================================
 -- 5b. TRIGGER DE REGISTRO CONTROLADO — handle_new_user()
 -- ==========================================================================
--- Al registrarse un usuario nuevo en auth.users, se crea un profile inactivo.
--- El owner lo activa luego desde el panel de usuarios.
+-- Sin registro público (Auth → «Allow new users to sign up» OFF): los usuarios solo
+-- se crean por invitación desde el dashboard de Supabase. Al crearse un usuario en
+-- auth.users, este trigger crea un profile inactivo; el owner lo activa con el rol ordenado.
 
 create or replace function handle_new_user()
 returns trigger
@@ -253,18 +296,21 @@ drop policy if exists "people_insert" on people;
 drop policy if exists "people_update" on people;
 drop policy if exists "people_delete" on people;
 
--- Solo admin y owner pueden acceder (viewer usa get_people_safe())
+-- Lectura: admin y owner (owner para recuperación/respaldo). Viewer usa get_people_safe();
+-- el observador sin cuenta usa get_people_public(). anon NO tiene ninguna policy.
 create policy "people_select" on people
   for select using (get_my_role() in ('owner', 'admin'));
 
+-- Escritura: SOLO admin activo (Ricardo). owner no añade, modifica ni borra personas.
 create policy "people_insert" on people
-  for insert with check (get_my_role() in ('owner', 'admin'));
+  for insert with check (get_my_role() = 'admin');
 
 create policy "people_update" on people
-  for update using (get_my_role() in ('owner', 'admin'));
+  for update using (get_my_role() = 'admin')
+  with check (get_my_role() = 'admin');
 
 create policy "people_delete" on people
-  for delete using (get_my_role() in ('owner', 'admin'));
+  for delete using (get_my_role() = 'admin');
 
 -- ---------- data_version ----------
 
@@ -291,6 +337,14 @@ create policy "audit_log_select" on audit_log
 revoke all on function get_people_safe() from public, anon;
 grant execute on function get_people_safe() to authenticated;
 
+-- get_people_public: observador sin cuenta (anon) y autenticados
+revoke all on function get_people_public() from public;
+grant execute on function get_people_public() to anon, authenticated;
+
+-- Tablas cerradas a anon (sin policies anon + sin privilegios de tabla). Idempotente;
+-- no afecta a authenticated, que conserva sus grants y está limitado por RLS.
+revoke all on table profiles, people, data_version, audit_log from anon;
+
 -- bump_data_version: solo el trigger (owner del schema) la llama
 revoke all on function bump_data_version() from public, anon, authenticated;
 
@@ -304,6 +358,8 @@ revoke all on function handle_new_user() from public, anon, authenticated;
 -- ==========================================================================
 -- 8. REALTIME (idempotente)
 -- ==========================================================================
+-- anon NO se suscribe: el observador refresca por RPC (get_people_public). Con RLS y sin
+-- policies anon, realtime no entrega filas de people/data_version a anon.
 
 do $$ begin
   alter publication supabase_realtime add table people;
