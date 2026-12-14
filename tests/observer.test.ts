@@ -72,10 +72,11 @@ describe('sin registro público en el cliente', () => {
       expect(txt, f).not.toMatch(/signupAction|switchToSignup|signupSuccess|Crear cuenta|Create account/);
     }
   });
-  it('LoginPage conserva correo/contraseña y no tiene modo signup', () => {
+  it('LoginPage pide usuario o correo + contraseña y no tiene modo signup', () => {
     const t = read('components/LoginPage.tsx');
     expect(t).toContain('signIn(');
-    expect(t).toContain("type=\"email\"");
+    expect(t).toContain('resolveLoginId(');
+    expect(t).toContain('autoComplete="username"');
     expect(t).toContain("type=\"password\"");
     expect(t).not.toMatch(/signUp|'signup'|autoComplete="new-password"|autoComplete="name"/);
   });

@@ -34,6 +34,9 @@ export function Onboarding({ compact }: { compact?: boolean }) {
     );
   }
 
+  // Teléfono: sin pasos (compact), sin instalar ni ejemplo solo quedaría un «Ocultar» suelto.
+  if (compact && !inst.can && !isSample) return null;
+
   const steps: [boolean, string][] = [
     [c.moved, t('step1')],
     [c.added, t('step2')],

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import logo from '../assets/mmr-logo-blanco.png';
 import { useAuth } from '../lib/auth';
 import { pathTo } from '../lib/counts';
@@ -117,32 +118,40 @@ export function Header() {
   const mobile = useIsMobile();
   const { profile, role, isPublic, signOut, exitPublic } = useAuth();
   const set = useStore((s) => s.set);
+  // Estado de la sesión: en teléfono va bajo el título (no compite con logo ni botones).
+  const who = isPublic ? (
+    <span className="auth-name">{t('observerLabel')}</span>
+  ) : profile ? (
+    <span className="auth-name" title={t('connectedAs', { name: profile.nombre })}>{profile.nombre} <small>({role})</small></span>
+  ) : null;
   return (
     <header className="header">
       <div className="brand">
         <img src={logo} alt="MMR" className="logo" />
         <div className="titles">
           <h1>{t('appTitle')}</h1>
-          <span>Project Frontier</span>
+          <div className="subline">
+            <span className="subtitle">Project Frontier</span>
+            {mobile && who}
+            {mobile && <SaveState />}
+          </div>
         </div>
-        {mobile && <SaveState />}
       </div>
       {!mobile && <SearchBox />}
       {!mobile && <Actions />}
       <div className="auth-bar">
-        {isPublic && <span className="auth-name">{t('observerLabel')}</span>}
-        {profile && <span className="auth-name" title={t('connectedAs', { name: profile.nombre })}>{profile.nombre} <small>({role})</small></span>}
+        {!mobile && who}
         {role === 'owner' && (
-          <button className="btn small" onClick={() => set({ sheet: { type: 'users' } })}>
+          <button className="btn small icon-btn" onClick={() => set({ sheet: { type: 'users' } })} aria-label={t('userManage')} title={t('userManage')}>
             <Icon name="users" size={18} />
           </button>
         )}
         {isPublic ? (
-          <button className="btn small" onClick={exitPublic} title={t('observerExit')}>
-            <Icon name="x" size={18} /> {t('observerExit')}
+          <button className="btn small exit-btn" onClick={exitPublic} title={t('observerExit')} aria-label={mobile ? t('observerExit') : undefined}>
+            <Icon name="x" size={18} /> {!mobile && t('observerExit')}
           </button>
         ) : (
-          <button className="btn small" onClick={signOut} title={t('logout')}>
+          <button className="btn small icon-btn" onClick={signOut} title={t('logout')} aria-label={t('logout')}>
             <Icon name="x" size={18} />
           </button>
         )}
@@ -231,6 +240,13 @@ export function Toolbar() {
   const me = at && at !== BENCH ? tree.byId.get(at) : undefined;
   const crumbs = me ? [...pathTo(tree, me.id), me] : [];
   const benchy = at === BENCH || (me && !crumbs.some((c) => c.role === 'super'));
+  // Teléfono: las migas van en una sola fila deslizable; se muestra siempre el final (dónde estás).
+  const crumbsRef = useRef<HTMLElement>(null);
+  const crumbKey = crumbs.map((c) => c.id).join('>') + (benchy ? '|b' : '');
+  useLayoutEffect(() => {
+    const el = crumbsRef.current;
+    if (el && mobile) el.scrollLeft = el.scrollWidth;
+  }, [crumbKey, mobile]);
   const goMine = () => {
     const p = pinnedId ? tree.byId.get(pinnedId) : undefined;
     if (!p) return;
@@ -262,7 +278,7 @@ export function Toolbar() {
           </div>
         )}
       </div>
-      <nav className="crumbs" aria-label={t('youAreHere')}>
+      <nav className="crumbs" aria-label={t('youAreHere')} ref={crumbsRef}>
         <button className={'crumb' + (scopeId === null ? ' cur' : '')} aria-current={scopeId === null ? 'page' : undefined} onClick={() => setScope(null)}>
           {t('everyone')}
         </button>

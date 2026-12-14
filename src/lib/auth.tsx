@@ -3,6 +3,12 @@ import { supabase, type DataRole, type Profile } from './supabase';
 import { clearAllCache, clearPublicCache } from './offlineCache';
 import type { Session, User } from '@supabase/supabase-js';
 
+/**
+ * Errores de acceso, a propósito genéricos: «invalid» cubre usuario/correo inexistente,
+ * contraseña mala y cuenta sin confirmar (no se revela qué cuentas existen).
+ */
+export type SignInError = 'invalid' | 'rateLimit' | 'failed';
+
 interface AuthState {
   loading: boolean;
   session: Session | null;
@@ -14,7 +20,8 @@ interface AuthState {
   isPublic: boolean;
   enterPublic: () => void;
   exitPublic: () => Promise<void>;
-  signIn: (email: string, password: string) => Promise<string | null>;
+  /** Devuelve null si entró; si no, un código genérico (nunca el mensaje crudo de Supabase). */
+  signIn: (email: string, password: string) => Promise<SignInError | null>;
   signOut: () => Promise<void>;
 }
 
@@ -82,15 +89,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  const signIn = async (email: string, password: string): Promise<string | null> => {
-    if (!supabase) return 'Supabase no configurado';
+  const signIn = async (email: string, password: string): Promise<SignInError | null> => {
+    if (!supabase) return 'failed';
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      if (error.message.includes('Invalid login')) return 'Correo o contraseña incorrectos';
-      if (error.message.includes('Email not confirmed')) return 'Confirma tu correo antes de iniciar sesión';
-      return error.message;
-    }
-    return null;
+    if (!error) return null;
+    if (error.status === 429) return 'rateLimit';
+    if (error.status && error.status >= 400 && error.status < 500) return 'invalid';
+    return 'failed';
   };
 
   const enterPublic = () => setPublicMode(true);
