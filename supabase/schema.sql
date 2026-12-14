@@ -3,6 +3,8 @@
 -- ==========================================================================
 -- Ejecutar en el SQL Editor de Supabase o como migración.
 -- Todas las sentencias son re-ejecutables sin error.
+-- Única eliminación posible: get_people_safe() si su tipo de retorno vivo no es jsonb
+-- (ver sección 3). Nunca CASCADE; nunca se eliminan tablas, datos ni otras funciones.
 -- ==========================================================================
 
 -- ==========================================================================
@@ -95,6 +97,31 @@ $$;
 --   • phone siempre null
 --   • elimina certificados de tipo 'Badge de sitio'
 -- Solo usuarios autenticados con rol activo pueden ejecutarla.
+--
+-- Re-ejecución sobre una base existente: `create or replace` NO puede cambiar el tipo de
+-- retorno (ERROR 42P13). Si la get_people_safe() viva NO es exactamente `returns jsonb`
+-- escalar (otro tipo, setof/table o parámetros OUT), se elimina ANTES de recrearla.
+-- Si ya es jsonb, o no existe, no se elimina nada (re-ejecuciones sin ventana).
+-- Sin CASCADE (RESTRICT por defecto): si algo depende de ella, el drop falla y no se pierde nada.
+-- AVISO: entre este drop y el create siguiente, las RPC a get_people_safe() fallan; por eso
+-- el create y sus grants van inmediatamente después.
+
+do $$
+begin
+  if exists (
+    select 1
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = current_schema()
+       and p.proname = 'get_people_safe'
+       and p.pronargs = 0
+       and (p.prorettype <> 'jsonb'::regtype
+            or p.proretset
+            or p.proallargtypes is not null)
+  ) then
+    execute format('drop function %I.get_people_safe() restrict', current_schema());
+  end if;
+end $$;
 
 create or replace function get_people_safe()
 returns jsonb
@@ -126,6 +153,11 @@ begin
   );
 end;
 $$;
+
+-- Grants de get_people_safe INMEDIATAMENTE tras crearla (un drop previo los habría borrado):
+-- solo authenticated; nunca public ni anon.
+revoke all on function get_people_safe() from public, anon;
+grant execute on function get_people_safe() to authenticated;
 
 -- ==========================================================================
 -- 3b. FUNCIÓN RPC PÚBLICA PARA OBSERVADORES SIN CUENTA — get_people_public()
@@ -333,9 +365,7 @@ create policy "audit_log_select" on audit_log
 -- 7. REVOKES — defensa en profundidad
 -- ==========================================================================
 
--- get_people_safe: solo authenticated
-revoke all on function get_people_safe() from public, anon;
-grant execute on function get_people_safe() to authenticated;
+-- get_people_safe: sus grants (solo authenticated) van en la sección 3, justo tras su create.
 
 -- get_people_public: observador sin cuenta (anon) y autenticados
 revoke all on function get_people_public() from public;
