@@ -5,21 +5,122 @@
 -- Todo aquí es SOLO para el servidor (service_role): RLS activada SIN policies y sin
 -- privilegios para anon/authenticated. Ni la app ni el observador pueden ver estas tablas.
 -- Los tokens se guardan SOLO como hash SHA-256 (hex); el token en claro nunca toca la DB.
+--
+-- Funciona en DOS escenarios y se puede correr N veces:
+--   (a) instalación fresca: crea las tablas con el diseño del repo;
+--   (b) esquema vivo heredado (mcp_tokens/mcp_audit creadas antes con otro diseño, p. ej.
+--       columnas nombre/creado_por o args/resultado/detalle/ip, y una tabla mcp_proposals):
+--       NO borra tablas, columnas, filas ni tokens. Solo AÑADE columnas que la API necesita,
+--       pone defaults donde faltan, quita NOT NULL a columnas heredadas que la API no escribe
+--       y añade constraints/índices solo si las filas existentes ya los cumplen.
+-- Si un tipo heredado es incompatible con la API, el paso 0 aborta ANTES de cambiar nada,
+-- con un mensaje que dice qué columna y qué tipo. Todo va en una transacción (begin/commit).
 -- ==========================================================================
+
+begin;
 
 create extension if not exists pgcrypto;
 
 -- ==========================================================================
--- 1. TABLAS
+-- 0. PREFLIGHT (solo lectura): tipos heredados compatibles con la API. Aborta sin tocar nada.
+-- ==========================================================================
+do $$
+declare
+  r        record;
+  v_rel    regclass;
+  v_typ    text;
+  v_mod    integer;
+  problems text[] := '{}';
+begin
+  if to_regclass(format('%I.people', current_schema())) is null
+     or to_regclass(format('%I.profiles', current_schema())) is null then
+    raise exception 'mcp.sql: faltan people/profiles. Ejecuta supabase/schema.sql antes.';
+  end if;
+
+  -- Columnas que la API (funciones de abajo, server/mcp, scripts/mcp-token.mjs) lee o escribe.
+  -- Solo se comprueban si la tabla y la columna YA existen (si no, se crean más abajo).
+  for r in
+    select * from (values
+      ('mcp_tokens', 'id',           array['uuid'],                                                  null::integer),
+      ('mcp_tokens', 'user_id',      array['uuid'],                                                  null),
+      ('mcp_tokens', 'token_hash',   array['text', 'character varying'],                             64),
+      ('mcp_tokens', 'hint',         array['text', 'character varying'],                             8),
+      ('mcp_tokens', 'label',        array['text', 'character varying'],                             80),
+      ('mcp_tokens', 'scopes',       array['text[]'],                                                null),
+      ('mcp_tokens', 'expires_at',   array['timestamp with time zone'],                              null),
+      ('mcp_tokens', 'revoked_at',   array['timestamp with time zone'],                              null),
+      ('mcp_tokens', 'last_used_at', array['timestamp with time zone', 'timestamp without time zone'], null),
+      ('mcp_tokens', 'created_at',   array['timestamp with time zone', 'timestamp without time zone'], null),
+      ('mcp_rate',   'token_id',     array['uuid'],                                                  null),
+      ('mcp_rate',   'window_start', array['timestamp with time zone'],                              null),
+      ('mcp_rate',   'hits',         array['integer'],                                               null),
+      ('mcp_audit',  'token_id',     array['uuid'],                                                  null),
+      ('mcp_audit',  'user_id',      array['uuid'],                                                  null),
+      ('mcp_audit',  'tool',         array['text', 'character varying'],                             64),
+      ('mcp_audit',  'entidad',      array['text', 'character varying'],                             6),
+      ('mcp_audit',  'entidad_id',   array['text', 'character varying'],                             64),
+      ('mcp_audit',  'antes',        array['jsonb'],                                                 null),
+      ('mcp_audit',  'despues',      array['jsonb'],                                                 null),
+      ('mcp_audit',  'created_at',   array['timestamp with time zone', 'timestamp without time zone'], null)
+    ) as v(tbl, col, tipos, minlen)
+  loop
+    v_rel := to_regclass(format('%I.%I', current_schema(), r.tbl));
+    continue when v_rel is null;
+    select format_type(a.atttypid, null), a.atttypmod into v_typ, v_mod
+      from pg_attribute a
+     where a.attrelid = v_rel and a.attname = r.col and a.attnum > 0 and not a.attisdropped;
+    continue when not found;
+    if not (v_typ = any (r.tipos)) then
+      problems := problems || format('%s.%s es %s; la API necesita %s', r.tbl, r.col, v_typ, array_to_string(r.tipos, ' o '));
+    elsif v_typ = 'character varying' and r.minlen is not null and v_mod <> -1 and v_mod - 4 < r.minlen then
+      problems := problems || format('%s.%s es varchar(%s); la API escribe hasta %s caracteres', r.tbl, r.col, v_mod - 4, r.minlen);
+    end if;
+  end loop;
+
+  -- mcp_rate referencia mcp_tokens(id): id debe tener un índice único simple (PK o unique).
+  v_rel := to_regclass(format('%I.mcp_tokens', current_schema()));
+  if v_rel is not null and not exists (
+    select 1
+      from pg_index i
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+     where i.indrelid = v_rel and i.indisunique and i.indnkeyatts = 1 and i.indpred is null
+       and a.attname = 'id'
+  ) then
+    problems := problems || 'mcp_tokens.id no es primary key ni unique (mcp_rate/mcp_audit lo referencian)'::text;
+  end if;
+
+  -- mcp_rate_hit hace "on conflict (token_id, window_start)": exige índice único en ese par.
+  v_rel := to_regclass(format('%I.mcp_rate', current_schema()));
+  if v_rel is not null and not exists (
+    select 1
+      from pg_index i
+     where i.indrelid = v_rel and i.indisunique and i.indnkeyatts = 2 and i.indpred is null
+       and (select array_agg(a.attname::text order by a.attname)
+              from pg_attribute a
+             where a.attrelid = i.indrelid and a.attnum = any (i.indkey)) = array['token_id', 'window_start']
+  ) then
+    problems := problems || 'mcp_rate existe sin primary key/unique (token_id, window_start)'::text;
+  end if;
+
+  if cardinality(problems) > 0 then
+    raise exception 'mcp.sql abortado sin cambios. Esquema MCP heredado incompatible: %', array_to_string(problems, '; ')
+      using hint = 'Revisa los tipos con la consulta de verificación del reporte; no se convierte nada automáticamente.';
+  end if;
+end $$;
+
+-- ==========================================================================
+-- 1. TABLAS (instalación fresca). Si ya existen, NO se tocan aquí: ver §1b.
 -- ==========================================================================
 
 create table if not exists mcp_tokens (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null references auth.users on delete cascade,
-  token_hash   text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
-  hint         text check (hint is null or char_length(hint) <= 8),
-  label        text check (label is null or char_length(label) <= 80),
+  token_hash   text not null constraint mcp_tokens_token_hash_key unique
+               constraint mcp_tokens_token_hash_hex check (token_hash ~ '^[0-9a-f]{64}$'),
+  hint         text constraint mcp_tokens_hint_len check (hint is null or char_length(hint) <= 8),
+  label        text constraint mcp_tokens_label_len check (label is null or char_length(label) <= 80),
   scopes       text[] not null default array['read']::text[]
+               constraint mcp_tokens_scopes_valid
                check (cardinality(scopes) > 0 and scopes <@ array['read', 'write']::text[]),
   created_at   timestamptz not null default now(),
   expires_at   timestamptz,
@@ -48,6 +149,168 @@ create table if not exists mcp_audit (
   created_at timestamptz not null default now()
 );
 
+-- ==========================================================================
+-- 1b. RECONCILIACIÓN con tablas preexistentes (no destructiva).
+--     CREATE TABLE IF NOT EXISTS no añade columnas a una tabla que ya existe: se añaden aquí,
+--     NULLABLE (una columna NOT NULL nueva fallaría con filas existentes). En instalación
+--     fresca todas existen y cada sentencia es un no-op.
+-- ==========================================================================
+
+alter table mcp_tokens add column if not exists user_id      uuid;
+alter table mcp_tokens add column if not exists token_hash   text;
+alter table mcp_tokens add column if not exists hint         text;
+alter table mcp_tokens add column if not exists label        text;
+alter table mcp_tokens add column if not exists scopes       text[] default array['read']::text[];
+alter table mcp_tokens add column if not exists created_at   timestamptz default now();
+alter table mcp_tokens add column if not exists expires_at   timestamptz;
+alter table mcp_tokens add column if not exists revoked_at   timestamptz;
+alter table mcp_tokens add column if not exists last_used_at timestamptz;
+
+alter table mcp_rate add column if not exists token_id     uuid;
+alter table mcp_rate add column if not exists window_start timestamptz;
+alter table mcp_rate add column if not exists hits         integer default 0;
+
+alter table mcp_audit add column if not exists token_id   uuid;
+alter table mcp_audit add column if not exists user_id    uuid;
+alter table mcp_audit add column if not exists tool       text;
+alter table mcp_audit add column if not exists entidad    text;
+alter table mcp_audit add column if not exists entidad_id text;
+alter table mcp_audit add column if not exists antes      jsonb;
+alter table mcp_audit add column if not exists despues    jsonb;
+alter table mcp_audit add column if not exists created_at timestamptz default now();
+
+-- Defaults de las columnas que los INSERT de la API omiten (id, created_at) y, para columnas
+-- HEREDADAS que la API no escribe (nombre, creado_por, args, resultado, detalle, ip, …):
+-- si son NOT NULL sin default romperían mcp_issue_token/mcp_write_person. Como su tipo vivo
+-- no está confirmado, NO se inventan valores: solo se quita el NOT NULL (no borra datos,
+-- las filas existentes quedan iguales). Columnas identity/generadas/con default no se tocan.
+do $$
+declare
+  r      record;
+  v_rel  regclass;
+  v_seq  text;
+begin
+  -- id sin default: uuid ⇒ gen_random_uuid(); entero ⇒ identity continuando tras el máximo.
+  for r in
+    select c.oid::regclass as rel, c.relname::text as tbl, format_type(a.atttypid, null) as typ, a.attnotnull
+      from pg_attribute a
+      join pg_class c on c.oid = a.attrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = current_schema()
+       and c.relname in ('mcp_tokens', 'mcp_audit')
+       and a.attname = 'id' and a.attnum > 0 and not a.attisdropped
+       and a.attidentity = '' and a.attgenerated = '' and not a.atthasdef
+  loop
+    if r.typ = 'uuid' then
+      execute format('alter table %s alter column id set default gen_random_uuid()', r.rel);
+    elsif r.tbl = 'mcp_audit' and r.typ in ('bigint', 'integer', 'smallint') and r.attnotnull then
+      execute format('alter table %s alter column id add generated by default as identity', r.rel);
+      v_seq := pg_get_serial_sequence(r.rel::text, 'id');
+      execute format('select setval(%L, coalesce((select max(id) from %s), 0) + 1, false)', v_seq, r.rel);
+    else
+      raise exception 'mcp.sql: %.id (%) no tiene default y no se puede generar de forma segura', r.tbl, r.typ;
+    end if;
+  end loop;
+
+  -- created_at sin default ⇒ now().
+  for r in
+    select c.oid::regclass as rel
+      from pg_attribute a
+      join pg_class c on c.oid = a.attrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = current_schema()
+       and c.relname in ('mcp_tokens', 'mcp_audit')
+       and a.attname = 'created_at' and a.attnum > 0 and not a.attisdropped
+       and a.attidentity = '' and a.attgenerated = '' and not a.atthasdef
+  loop
+    execute format('alter table %s alter column created_at set default now()', r.rel);
+  end loop;
+
+  -- Columnas NOT NULL sin default que la API NO escribe ⇒ drop not null.
+  -- Las listas son EXACTAMENTE las columnas de los INSERT de mcp_issue_token,
+  -- mcp_rate_hit y mcp_write_person (tests/mcp-sql.test.ts lo comprueba).
+  for r in
+    select c.oid::regclass as rel, c.relname::text as tbl, a.attname::text as col,
+           exists (select 1 from pg_index i
+                    where i.indrelid = c.oid and i.indisprimary and a.attnum = any (i.indkey)) as en_pk
+      from pg_attribute a
+      join pg_class c on c.oid = a.attrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = current_schema()
+       and c.relname in ('mcp_tokens', 'mcp_rate', 'mcp_audit')
+       and a.attnum > 0 and not a.attisdropped
+       and a.attnotnull and not a.atthasdef and a.attidentity = '' and a.attgenerated = ''
+       and not (
+            (c.relname = 'mcp_tokens' and a.attname in ('user_id', 'token_hash', 'hint', 'label', 'scopes', 'expires_at'))
+         or (c.relname = 'mcp_rate'   and a.attname in ('token_id', 'window_start', 'hits'))
+         or (c.relname = 'mcp_audit'  and a.attname in ('token_id', 'user_id', 'tool', 'entidad', 'entidad_id', 'antes', 'despues'))
+       )
+  loop
+    if r.en_pk then
+      raise exception 'mcp.sql: %.% es parte de la primary key heredada y la API no la escribe', r.tbl, r.col;
+    end if;
+    raise notice 'mcp.sql: %.% (heredada) deja de ser NOT NULL para que la API pueda insertar', r.tbl, r.col;
+    execute format('alter table %s alter column %I drop not null', r.rel, r.col);
+  end loop;
+end $$;
+
+-- Constraints e índices del diseño: en tablas heredadas solo se añaden si TODAS las filas
+-- existentes ya los cumplen. Un CHECK "not valid" no sirve: Postgres lo vuelve a evaluar en
+-- cada UPDATE, y un token heredado que no lo cumpla ya no se podría revocar. Si no se cumplen,
+-- se omiten con NOTICE (la API funciona igual: las funciones validan hash/scopes por su cuenta).
+do $$
+declare
+  v_rel regclass := format('%I.mcp_tokens', current_schema())::regclass;
+begin
+  if not exists (
+    select 1
+      from pg_index i
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+     where i.indrelid = v_rel and i.indisunique and i.indnkeyatts = 1 and i.indpred is null
+       and a.attname = 'token_hash'
+  ) then
+    if exists (select 1 from mcp_tokens where token_hash is not null group by token_hash having count(*) > 1) then
+      raise notice 'mcp.sql: token_hash con duplicados heredados; se omite el índice único';
+    else
+      create unique index if not exists mcp_tokens_token_hash_key on mcp_tokens (token_hash);
+    end if;
+  end if;
+
+  if not exists (select 1 from pg_constraint where conrelid = v_rel and conname = 'mcp_tokens_token_hash_hex') then
+    if exists (select 1 from mcp_tokens where not (token_hash ~ '^[0-9a-f]{64}$')) then
+      raise notice 'mcp.sql: hay token_hash heredados que no son SHA-256 hex; se omite el check (esos tokens no autentican)';
+    else
+      alter table mcp_tokens add constraint mcp_tokens_token_hash_hex check (token_hash ~ '^[0-9a-f]{64}$');
+    end if;
+  end if;
+
+  if not exists (select 1 from pg_constraint where conrelid = v_rel and conname = 'mcp_tokens_scopes_valid') then
+    if exists (select 1 from mcp_tokens
+                where not (cardinality(scopes) > 0 and scopes <@ array['read', 'write']::text[])) then
+      raise notice 'mcp.sql: hay scopes heredados fuera de read/write; se omite el check';
+    else
+      alter table mcp_tokens add constraint mcp_tokens_scopes_valid
+        check (cardinality(scopes) > 0 and scopes <@ array['read', 'write']::text[]);
+    end if;
+  end if;
+
+  if not exists (select 1 from pg_constraint where conrelid = v_rel and conname = 'mcp_tokens_hint_len') then
+    if exists (select 1 from mcp_tokens where char_length(hint) > 8) then
+      raise notice 'mcp.sql: hint heredado de más de 8 caracteres; se omite el check';
+    else
+      alter table mcp_tokens add constraint mcp_tokens_hint_len check (hint is null or char_length(hint) <= 8);
+    end if;
+  end if;
+
+  if not exists (select 1 from pg_constraint where conrelid = v_rel and conname = 'mcp_tokens_label_len') then
+    if exists (select 1 from mcp_tokens where char_length(label) > 80) then
+      raise notice 'mcp.sql: label heredado de más de 80 caracteres; se omite el check';
+    else
+      alter table mcp_tokens add constraint mcp_tokens_label_len check (label is null or char_length(label) <= 80);
+    end if;
+  end if;
+end $$;
+
 create index if not exists mcp_audit_created_idx on mcp_audit (created_at desc);
 
 -- ==========================================================================
@@ -64,7 +327,7 @@ grant select, insert on table mcp_audit to service_role;
 
 -- Secuencia identity de mcp_audit: Supabase concede por defecto ALL a anon/authenticated en
 -- secuencias nuevas de public. Solo inserta mcp_write_person() (security definer): se revoca.
--- service_role no se toca.
+-- service_role no se toca. Si id no es serial/identity (p. ej. uuid), seq es null y se omite.
 do $$
 declare
   seq text := pg_get_serial_sequence(format('%I.mcp_audit', current_schema()), 'id');
@@ -72,6 +335,44 @@ begin
   if seq is not null then
     execute format('revoke all on sequence %s from public, anon, authenticated', seq);
   end if;
+end $$;
+
+-- Cualquier OTRA relación mcp_* heredada (p. ej. mcp_proposals, que la API del repo NO usa y
+-- por eso no se crea en instalación fresca): se conserva con sus filas, pero queda cerrada al
+-- cliente igual que las demás: RLS activada y sin privilegios para public/anon/authenticated
+-- (sus policies heredadas, si las hay, no dan acceso sin grant). Lo mismo con sus secuencias.
+-- service_role no se toca.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select c.oid::regclass as rel, c.relkind
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = current_schema()
+       and c.relname like 'mcp\_%'
+       and c.relkind in ('r', 'p', 'v', 'm', 'f')
+  loop
+    if r.relkind in ('r', 'p') then
+      execute format('alter table %s enable row level security', r.rel);
+    end if;
+    execute format('revoke all on table %s from public, anon, authenticated', r.rel);
+  end loop;
+
+  for r in
+    select distinct s.oid::regclass as seq
+      from pg_class s
+      join pg_namespace n on n.oid = s.relnamespace
+      left join pg_depend d on d.classid = 'pg_class'::regclass and d.objid = s.oid
+                           and d.refclassid = 'pg_class'::regclass and d.deptype in ('a', 'i')
+      left join pg_class t on t.oid = d.refobjid
+     where s.relkind = 'S'
+       and n.nspname = current_schema()
+       and (s.relname like 'mcp\_%' or t.relname like 'mcp\_%')
+  loop
+    execute format('revoke all on sequence %s from public, anon, authenticated', r.seq);
+  end loop;
 end $$;
 
 -- ==========================================================================
@@ -370,3 +671,23 @@ grant execute on function mcp_rate_hit(uuid, integer, integer) to service_role;
 grant execute on function mcp_write_person(text, text, jsonb, timestamptz, uuid, text) to service_role;
 grant execute on function mcp_issue_token(text, text, text, text, text[], timestamptz) to service_role;
 grant execute on function mcp_revoke_token(uuid) to service_role;
+
+-- Funciones mcp_* heredadas de otro diseño (si las hay, con otras firmas): se conservan, pero
+-- sin execute para el cliente. Las del repo ya quedaron arriba; esto cubre el resto.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select p.oid::regprocedure as fn
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = current_schema()
+       and p.proname like 'mcp\_%'
+       and p.prokind = 'f'
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', r.fn);
+  end loop;
+end $$;
+
+commit;
