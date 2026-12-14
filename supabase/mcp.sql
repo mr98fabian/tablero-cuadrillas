@@ -62,6 +62,18 @@ revoke all on table mcp_tokens, mcp_rate, mcp_audit from public, anon, authentic
 grant select, insert, update, delete on table mcp_tokens, mcp_rate to service_role;
 grant select, insert on table mcp_audit to service_role;
 
+-- Secuencia identity de mcp_audit: Supabase concede por defecto ALL a anon/authenticated en
+-- secuencias nuevas de public. Solo inserta mcp_write_person() (security definer): se revoca.
+-- service_role no se toca.
+do $$
+declare
+  seq text := pg_get_serial_sequence(format('%I.mcp_audit', current_schema()), 'id');
+begin
+  if seq is not null then
+    execute format('revoke all on sequence %s from public, anon, authenticated', seq);
+  end if;
+end $$;
+
 -- ==========================================================================
 -- 3. FUNCIONES (security definer, search_path fijo, solo service_role)
 -- ==========================================================================

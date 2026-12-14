@@ -34,6 +34,17 @@ describe('mcp.sql: tablas solo servidor', () => {
     expect(code).toMatch(/revoke all on table mcp_tokens, mcp_rate, mcp_audit from public, anon, authenticated/);
     expect(code).not.toMatch(/grant [^;]*to [^;]*\b(anon|authenticated|public)\b/);
   });
+  it('secuencia identity de mcp_audit sin privilegios para public/anon/authenticated', () => {
+    expect(code).toMatch(/pg_get_serial_sequence\(format\('%I\.mcp_audit', current_schema\(\)\), 'id'\)/);
+    expect(code).toMatch(/revoke all on sequence %s from public, anon, authenticated/);
+    expect(code).not.toMatch(/grant [^;]* on sequence/i);
+  });
+  it('no reintroduce policies legacy, can_write/is_active ni grants amplios de tablas de la app', () => {
+    expect(code).not.toMatch(/can_write|is_active/);
+    expect(code).not.toMatch(/_writer"|_select_active"|_select_owner"|profiles_owner_write/);
+    expect(code).not.toMatch(/\b(grant|revoke)\b[^;]*\bon\s+(table\s+)?(people|profiles|data_version|audit_log)\b/i);
+    expect(code).not.toMatch(/\bgrant\s+(all|[^;]*\b(truncate|trigger|references)\b)/i);
+  });
   it('tokens: solo hash SHA-256 hex, único (índice), scopes read/write, expiración y revocación', () => {
     expect(code).toMatch(/token_hash\s+text not null unique check \(token_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/);
     expect(code).toMatch(/scopes <@ array\['read', 'write'\]/);
