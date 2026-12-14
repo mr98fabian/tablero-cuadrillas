@@ -49,6 +49,7 @@ export function AddSheet({ parentId }: { parentId?: string }) {
 
   return (
     <Sheet
+      full
       title={many ? t('addMany') : t('addPerson')}
       onClose={() => set({ sheet: null })}
       footer={

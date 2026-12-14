@@ -2,8 +2,8 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useT } from '../store';
 import { Icon } from './Icon';
 
-/** Hoja inferior en móvil, ventana centrada en PC. */
-export function Sheet({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+/** Hoja inferior en móvil, ventana centrada en PC. `full`: en teléfono ocupa toda la pantalla (formularios). */
+export function Sheet({ title, onClose, children, footer, wide, full }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; full?: boolean }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -13,8 +13,8 @@ export function Sheet({ title, onClose, children, footer, wide }: { title: strin
     return () => prev?.focus?.();
   }, []);
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={'sheet' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+    <div className={'scrim' + (full ? ' full' : '')} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={'sheet' + (wide ? ' wide' : '') + (full ? ' full' : '')} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className="sheet-head">
           <h2>{title}</h2>
           <button className="btn ghost" onClick={onClose}>
