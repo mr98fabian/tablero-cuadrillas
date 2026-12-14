@@ -283,6 +283,13 @@ export function PersonPanel() {
           </div>
         )}
       </div>
+      {/* Teléfono (pantalla completa): «Listo» siempre abajo y sobre el teclado. Al tocarlo, el campo
+          activo pierde el foco primero, así que su cambio se guarda antes de cerrar. */}
+      <div className="panel-foot">
+        <button className="btn primary big" onClick={close}>
+          <Icon name="ok" /> {canEdit ? t('doneEditing') : t('close')}
+        </button>
+      </div>
     </aside>
   );
 }

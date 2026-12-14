@@ -1,9 +1,12 @@
+import { useRef } from 'react';
+import { shouldHideOnScroll } from '../lib/chromeAutoHide';
 import { headcount, kidsOf, pathTo } from '../lib/counts';
 import { BENCH, ROOT, type Person } from '../lib/types';
 import { useStore, useT } from '../store';
 import { AlertTally, SpanBadge } from './Badges';
 import { useCanEdit } from './Chrome';
-import { useModel } from './hooks';
+import { currentBlockers, useChromeHide } from './ChromeHide';
+import { useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
 
 /** Vista Lista por foreman: pensada para mover rápido con el pulgar. */
@@ -17,6 +20,20 @@ export function ListView() {
   const set = useStore((s) => s.set);
   const layers = useStore((s) => s.layers);
   const canEdit = useCanEdit();
+  const mobile = useIsMobile();
+  // Teléfono: al bajar por la lista (pasado el umbral) se ocultan las opciones; vuelven con el botón.
+  const anchor = useRef(0);
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const top = e.currentTarget.scrollTop;
+    if (top < anchor.current) anchor.current = top; // subiendo: reinicia el gesto
+    if (!mobile || useChromeHide.getState().hidden) return;
+    const b = currentBlockers();
+    if (b.sheet || b.confirm || b.panel || b.empty) return;
+    if (shouldHideOnScroll(anchor.current, top)) {
+      useChromeHide.getState().hide();
+      anchor.current = top;
+    }
+  };
 
   const inScope = (p: Person) => !scopeId || scopeId === p.id || pathTo(tree, p.id).some((a) => a.id === scopeId);
   const foremen = [...tree.byId.values()]
@@ -70,7 +87,7 @@ export function ListView() {
   };
 
   return (
-    <div className="listview">
+    <div className="listview" onScroll={onScroll}>
       {scopeId !== BENCH &&
         kidsOf(tree, ROOT)
           .filter((h) => h.role === 'jefatura')

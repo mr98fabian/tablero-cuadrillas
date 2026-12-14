@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AddSheet } from './components/AddSheet';
 import { BottomBar, DraftBanner, Header, Toolbar, UndoFab, useCanEdit } from './components/Chrome';
+import { ChromeFab, Fold, useChromeHide, useVisualViewportVars } from './components/ChromeHide';
 import { useIsMobile } from './components/hooks';
 import { SearchSheet } from './components/SearchBox';
 import { DraftSheet } from './components/DraftSheet';
@@ -80,6 +81,12 @@ function AppShell() {
   const empty = useStore((s) => (s.draft ?? s.people).length === 0);
   const selectedId = useStore((s) => s.selectedId);
   const mobile = useIsMobile();
+  // Teléfono: opciones ocultas al desplazar el tablero (vuelven con el botón flotante).
+  const chromeHidden = useChromeHide((s) => s.hidden) && mobile && !empty;
+  useEffect(() => {
+    if (!mobile || empty) useChromeHide.getState().show();
+  }, [mobile, empty]);
+  useVisualViewportVars(mobile);
 
   useEffect(() => void init(role), [init, role]);
   useEffect(() => {
@@ -109,19 +116,29 @@ function AppShell() {
   // No pintar nada hasta que el store corresponda al rol actual (evita datos de otra sesión)
   if (!ready || storeRole !== role) return <div className="boot" />;
   return (
-    <div className="app">
-      <Header />
+    <div className={'app' + (chromeHidden ? ' chrome-hidden' : '')}>
+      <Fold where="top" hidden={chromeHidden}>
+        <Header />
+      </Fold>
+      {/* Errores de carga y borrador siempre a la vista: nunca se ocultan. */}
       <LoadBanner />
       <DraftBanner />
-      <Toolbar />
-      {mobile && !empty && <Onboarding compact />}
+      <Fold where="top" hidden={chromeHidden}>
+        <Toolbar />
+        {mobile && !empty && <Onboarding compact />}
+      </Fold>
       <main className={'stage' + (selectedId && selectedId !== BENCH ? ' with-panel' : '')}>
         {empty ? <EmptyState /> : view === 'tree' ? <TreeView /> : <ListView />}
         {!mobile && !empty && <Onboarding />}
         <PersonPanel />
       </main>
-      {mobile && <BottomBar />}
+      {mobile && (
+        <Fold where="bottom" hidden={chromeHidden}>
+          <BottomBar />
+        </Fold>
+      )}
       {mobile && <UndoFab />}
+      {mobile && <ChromeFab />}
       {canEdit && sheet?.type === 'move' && <MoveSheet id={sheet.id} />}
       {canEdit && sheet?.type === 'add' && <AddSheet parentId={sheet.parentId} />}
       {canEdit && sheet?.type === 'import' && <ImportSheet />}

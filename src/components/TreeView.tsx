@@ -1,16 +1,18 @@
 import {
   BaseEdge, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesState, useOnViewportChange, useReactFlow,
-  type Edge, type EdgeProps, type Node, type NodeProps,
+  type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Tally } from '../lib/alerts';
+import { moved, shouldHide } from '../lib/chromeAutoHide';
 import { branchSet, descendants, headcount, initials, kidsOf, ratio, resolveTarget, parentKey } from '../lib/counts';
 import { computeLayout } from '../lib/layout';
 import { BENCH, isCrew, type Layers, type Person } from '../lib/types';
 import { PHONE, useStore, useT } from '../store';
 import { AlertTally, BuildingDot, CertSummary, SpanBadge } from './Badges';
 import { useCanEdit } from './Chrome';
+import { currentBlockers, useChromeHide } from './ChromeHide';
 import { buildingColor, buildingsOf, useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
 
@@ -218,6 +220,19 @@ function Flow() {
   const rf = useReactFlow();
   const [drag, setDrag] = useState<{ id: string; target: string | null; hit: string | null } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // Teléfono: al panear/pellizcar el tablero (gesto del usuario, pasado el umbral) se ocultan las opciones.
+  const panFrom = useRef<{ x: number; y: number } | null>(null);
+  const onMoveStart = (e: MouseEvent | TouchEvent | null, vp: Viewport) => {
+    panFrom.current = e ? { x: vp.x, y: vp.y } : null;
+  };
+  const onMove = (e: MouseEvent | TouchEvent | null, vp: Viewport) => {
+    const from = panFrom.current;
+    if (!from || useChromeHide.getState().hidden) return;
+    if (shouldHide({ mobile, userGesture: !!e, distance: moved(from, vp), blockers: currentBlockers(dragging) })) {
+      useChromeHide.getState().hide();
+      panFrom.current = null;
+    }
+  };
 
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
   const orient = useStore((s) => s.orient);
@@ -401,6 +416,9 @@ function Flow() {
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
         onPaneClick={() => select(null)}
+        onMoveStart={onMoveStart}
+        onMove={onMove}
+        onMoveEnd={() => { panFrom.current = null; }}
         nodesConnectable={false}
         nodesFocusable={false}
         edgesFocusable={false}
