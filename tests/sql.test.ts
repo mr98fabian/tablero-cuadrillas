@@ -67,7 +67,7 @@ describe('RLS: anon sin acceso a tablas', () => {
     }
   });
   it('revoke de tablas a anon', () => {
-    expect(noComments).toMatch(/revoke all on table profiles, people, data_version, audit_log from anon/);
+    expect(noComments).toMatch(/revoke all on table profiles, people, data_version, audit_log from public, anon, authenticated;/);
   });
   it('RLS activo en las 4 tablas', () => {
     for (const t of ['profiles', 'people', 'data_version', 'audit_log']) {
@@ -146,8 +146,10 @@ describe('re-ejecución sobre base existente: get_people_safe() (ERROR 42P13)', 
 
   it('no se elimina ninguna otra función/rutina, tabla, schema ni datos', () => {
     const drops = noComments.match(/drop\s+(function|routine|procedure)\b[^;]*/gi) ?? [];
-    expect(drops.length).toBe(1);
+    // get_people_safe (condicional) + can_write/is_active legacy (condicional, sección 6c)
+    expect(drops.length).toBe(2);
     expect(drops[0]).toMatch(/get_people_safe/);
+    expect(drops[1]).toMatch(/^drop function %s restrict'/);
     expect(noComments).not.toMatch(/drop\s+(table|schema|view|type|publication)\b/i);
     expect(noComments).not.toMatch(/\btruncate\b|\bdelete\s+from\b/i);
     expect(noComments).not.toMatch(/drop[^;]*get_my_role/i);
@@ -166,5 +168,176 @@ describe('re-ejecución sobre base existente: get_people_safe() (ERROR 42P13)', 
       const re = new RegExp(`drop ${kind} if exists ${esc(name)}\\s+on ${esc(table)};`);
       expect(noComments.slice(0, m.index), `${kind} ${name}`).toMatch(re);
     }
+  });
+});
+
+// ==========================================================================
+// Policies legacy y privilegios mínimos (cierre de PR #6 / PR #7)
+// ==========================================================================
+
+/** Policies de despliegues anteriores que siguen vivas en Supabase y deben eliminarse. */
+const LEGACY: Array<[string, string]> = [
+  ['audit_log_select_owner', 'audit_log'],
+  ['data_version_select_active', 'data_version'],
+  ['people_delete_writer', 'people'],
+  ['people_insert_writer', 'people'],
+  ['people_update_writer', 'people'],
+  ['people_select_active', 'people'],
+  ['profiles_owner_write', 'profiles'],
+];
+const TABLES = ['profiles', 'people', 'data_version', 'audit_log'];
+
+/** Todas las sentencias `create policy ... ;` con su posición. */
+const creates = [...noComments.matchAll(/create policy "(\w+)" on (\w+)([\s\S]*?);/g)].map((m) => ({
+  name: m[1], table: m[2], body: m[3], text: m[0], index: m.index!,
+}));
+
+/** Grants de tabla: { tabla: { grantee: Set(privilegios) } } */
+function tableGrants(): Record<string, Record<string, Set<string>>> {
+  const out: Record<string, Record<string, Set<string>>> = {};
+  for (const m of noComments.matchAll(/\bgrant\s+([^;]*?)\s+on\s+table\s+([^;]*?)\s+to\s+([^;]*?);/gi)) {
+    const privs = m[1].split(',').map((x) => x.trim().toLowerCase());
+    for (const t of m[2].split(',').map((x) => x.trim())) {
+      for (const g of m[3].split(',').map((x) => x.trim().toLowerCase())) {
+        out[t] ??= {};
+        out[t][g] ??= new Set();
+        for (const p of privs) out[t][g].add(p);
+      }
+    }
+  }
+  return out;
+}
+
+describe('policies legacy eliminadas', () => {
+  it('drop if exists explícito de las 7 policies legacy', () => {
+    for (const [name, table] of LEGACY) {
+      expect(noComments, `drop ${name}`).toMatch(new RegExp(`drop policy if exists "${name}"\\s+on ${table};`));
+    }
+  });
+  it('ninguna policy legacy se crea', () => {
+    for (const [name] of LEGACY) expect(noComments).not.toContain(`create policy "${name}"`);
+  });
+  it('los drops legacy van antes de crear cualquier policy', () => {
+    const firstCreate = Math.min(...creates.map((c) => c.index));
+    for (const [name] of LEGACY) {
+      expect(noComments.indexOf(`drop policy if exists "${name}"`)).toBeLessThan(firstCreate);
+    }
+  });
+  it('ninguna policy usa can_write() ni is_active()', () => {
+    for (const c of creates) expect(c.text).not.toMatch(/can_write|is_active/);
+  });
+});
+
+describe('policies: todas «to authenticated», nunca public/anon', () => {
+  it('conjunto exacto de policies creadas', () => {
+    expect(creates.map((c) => c.name).sort()).toEqual([
+      'audit_log_select', 'data_version_select',
+      'people_delete', 'people_insert', 'people_select', 'people_update',
+      'profiles_delete_owner', 'profiles_insert_owner', 'profiles_select_all', 'profiles_select_own', 'profiles_update_owner',
+    ]);
+  });
+  it('cada create policy lleva «for <cmd> to authenticated»', () => {
+    for (const c of creates) {
+      expect(c.body, c.name).toMatch(/^\s*for (select|insert|update|delete) to authenticated\s/);
+      expect(c.body, c.name).not.toMatch(/\bto\s+(public|anon)\b/);
+    }
+  });
+  it('update con WITH CHECK explícito (profiles y people)', () => {
+    expect(policy('profiles_update_owner')).toMatch(/using \(get_my_role\(\) = 'owner'\)\s*with check \(get_my_role\(\) = 'owner'\)/);
+    expect(policy('people_update')).toMatch(/with check \(get_my_role\(\) = 'admin'\)/);
+  });
+});
+
+describe('people: escritura solo admin; sin select directo para viewer', () => {
+  const onPeople = creates.filter((c) => c.table === 'people');
+  it('insert/update/delete de people solo admin (ni owner ni rol activo genérico)', () => {
+    const writes = onPeople.filter((c) => /for (insert|update|delete)/.test(c.body));
+    expect(writes.map((c) => c.name).sort()).toEqual(['people_delete', 'people_insert', 'people_update']);
+    for (const c of writes) {
+      const exprs = [...c.body.matchAll(/(using|with check) \(([^)]*\)[^)]*)\)/g)];
+      expect(exprs.length, c.name).toBeGreaterThan(0);
+      for (const m of exprs) expect(m[2], c.name).toBe("get_my_role() = 'admin'");
+    }
+  });
+  it('select de people: una sola policy, owner/admin; nunca viewer ni «is not null»', () => {
+    const selects = onPeople.filter((c) => /for select/.test(c.body));
+    expect(selects.map((c) => c.name)).toEqual(['people_select']);
+    expect(selects[0].body).toMatch(/using \(get_my_role\(\) in \('owner', 'admin'\)\)/);
+    expect(selects[0].body).not.toMatch(/viewer|is not null/);
+  });
+});
+
+describe('privilegios de tabla mínimos', () => {
+  const revokeAll = 'revoke all on table profiles, people, data_version, audit_log from public, anon, authenticated;';
+  it('revoke amplio de public/anon/authenticated ANTES de cualquier grant de tabla', () => {
+    const iRevoke = noComments.indexOf(revokeAll);
+    expect(iRevoke).toBeGreaterThan(-1);
+    for (const m of noComments.matchAll(/\bgrant\s+[^;]*\s+on\s+table\s+[^;]*;/gi)) {
+      expect(m.index!).toBeGreaterThan(iRevoke);
+    }
+  });
+  it('el revoke va después de las policies nuevas (corte a mitad = más cerrado, no más abierto)', () => {
+    const iRevoke = noComments.indexOf(revokeAll);
+    for (const c of creates) expect(c.index).toBeLessThan(iRevoke);
+  });
+  it('conjunto EXACTO de grants de tabla', () => {
+    const g = tableGrants();
+    const flat = Object.fromEntries(
+      Object.entries(g).map(([t, byRole]) => [t, Object.fromEntries(Object.entries(byRole).map(([r, s]) => [r, [...s].sort()]))]),
+    );
+    expect(flat).toEqual({
+      people: { authenticated: ['delete', 'insert', 'select', 'update'] },
+      profiles: { authenticated: ['select', 'update'] },
+      data_version: { authenticated: ['select'] },
+      audit_log: { authenticated: ['select'] },
+    });
+  });
+  it('ningún grant de TRUNCATE/TRIGGER/REFERENCES/ALL a anon, authenticated o public', () => {
+    for (const m of noComments.matchAll(/\bgrant\s+([^;]*?)\s+on\s+([^;]*?)\s+to\s+([^;]*?);/gi)) {
+      if (!/\b(anon|authenticated|public)\b/i.test(m[3])) continue;
+      expect(m[1], m[0]).not.toMatch(/\b(truncate|trigger|references|all)\b/i);
+    }
+  });
+  it('anon sin grants de tablas ni secuencias', () => {
+    expect(noComments).not.toMatch(/grant [^;]* on (table|sequence|all tables|all sequences)[^;]* to [^;]*\banon\b/i);
+  });
+  it('secuencia identity de audit_log sin privilegios para public/anon/authenticated', () => {
+    expect(noComments).toMatch(/pg_get_serial_sequence\(format\('%I\.audit_log', current_schema\(\)\), 'id'\)/);
+    expect(noComments).toMatch(/revoke all on sequence %s from public, anon, authenticated/);
+    expect(noComments).not.toMatch(/grant [^;]* on sequence/i);
+  });
+  it('service_role no se toca', () => {
+    expect(noComments).not.toMatch(/(grant|revoke)[^;]*service_role/i);
+  });
+  it('todas las tablas de la app tienen su grant mínimo a authenticated', () => {
+    const g = tableGrants();
+    for (const t of TABLES) expect(g[t]?.authenticated?.has('select'), t).toBe(true);
+  });
+});
+
+describe('can_write() / is_active() legacy', () => {
+  const iFn = noComments.search(/p\.proname in \('can_write', 'is_active'\)/);
+  const doStart = noComments.lastIndexOf('do $$', iFn);
+  const block = noComments.slice(doStart, noComments.indexOf('end $$;', iFn) + 7);
+  it('bloque condicional sobre pg_depend; drop RESTRICT, nunca CASCADE', () => {
+    expect(iFn).toBeGreaterThan(-1);
+    expect(block).toMatch(/from pg_depend d/);
+    expect(block).toMatch(/d\.refclassid = 'pg_proc'::regclass/);
+    expect(block).toMatch(/d\.refobjid = r\.oid/);
+    expect(block).toMatch(/if deps is not null then\s*raise warning/);
+    expect(block).toMatch(/elsif not r\.can_drop then\s*raise warning '[^']*'[^;]*;\s*else\s*execute format\('drop function %s restrict', r\.sig\);/);
+    expect(block).toMatch(/pg_has_role\(p\.proowner, 'MEMBER'\) as can_drop/);
+    expect(block).toMatch(/raise warning/);
+    expect(block).not.toMatch(/cascade/i);
+  });
+  it('excluye funciones de extensiones (drop restrict abortaría el script)', () => {
+    expect(block).toMatch(/e\.deptype = 'e'/);
+  });
+  it('va DESPUÉS de eliminar las policies legacy que las usaban', () => {
+    for (const [name] of LEGACY) expect(noComments.indexOf(`drop policy if exists "${name}"`)).toBeLessThan(doStart);
+  });
+  it('no se revoca execute ni se recrean (no romper dependencias desconocidas)', () => {
+    expect(noComments).not.toMatch(/(revoke|grant)[^;]*(can_write|is_active)/);
+    expect(noComments).not.toMatch(/create (or replace )?function (can_write|is_active)/);
   });
 });

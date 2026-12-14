@@ -3,8 +3,10 @@
 -- ==========================================================================
 -- Ejecutar en el SQL Editor de Supabase o como migración.
 -- Todas las sentencias son re-ejecutables sin error.
--- Única eliminación posible: get_people_safe() si su tipo de retorno vivo no es jsonb
--- (ver sección 3). Nunca CASCADE; nunca se eliminan tablas, datos ni otras funciones.
+-- Eliminaciones posibles (nunca CASCADE; nunca tablas ni datos):
+--   • get_people_safe() si su tipo de retorno vivo no es jsonb (sección 3);
+--   • policies legacy de despliegues anteriores (sección 6);
+--   • can_write() / is_active() legacy SOLO si nada depende de ellas (sección 6c).
 -- ==========================================================================
 
 -- ==========================================================================
@@ -289,11 +291,28 @@ create trigger on_auth_user_created
 -- ==========================================================================
 -- 6. ROW LEVEL SECURITY
 -- ==========================================================================
+-- Orden pensado para cortes a mitad: primero se ELIMINA (policies legacy y luego las
+-- propias), después se crean policies más estrechas y al final (sección 7) se revocan
+-- privilegios amplios antes de conceder los mínimos. Ningún paso intermedio deja una
+-- tabla más abierta que al inicio; re-ejecutar el script completo repara cualquier corte.
+-- Todas las policies van «to authenticated»: anon y public no tienen ninguna.
 
 alter table profiles    enable row level security;
 alter table people      enable row level security;
 alter table data_version enable row level security;
 alter table audit_log   enable row level security;
+
+-- ---------- 6a. policies legacy (despliegues anteriores; NO se recrean) ----------
+-- Usaban can_write() (owner/admin) e is_active() (cualquier rol activo): dejaban a owner
+-- escribir people y a cualquier rol activo (viewer incluido) leer people con teléfonos.
+
+drop policy if exists "audit_log_select_owner"    on audit_log;
+drop policy if exists "data_version_select_active" on data_version;
+drop policy if exists "people_delete_writer"      on people;
+drop policy if exists "people_insert_writer"      on people;
+drop policy if exists "people_update_writer"      on people;
+drop policy if exists "people_select_active"      on people;
+drop policy if exists "profiles_owner_write"      on profiles;
 
 -- ---------- profiles ----------
 
@@ -305,21 +324,28 @@ drop policy if exists "profiles_delete_owner" on profiles;
 
 -- Cada usuario lee su propia fila
 create policy "profiles_select_own" on profiles
-  for select using (user_id = auth.uid());
+  for select to authenticated
+  using (user_id = auth.uid());
 
 -- Owner lee todas las filas
 create policy "profiles_select_all" on profiles
-  for select using (get_my_role() = 'owner');
+  for select to authenticated
+  using (get_my_role() = 'owner');
 
--- Owner puede insertar, actualizar y eliminar
+-- Owner puede insertar, actualizar y eliminar (insert/delete quedan sin privilegio de tabla
+-- para authenticated, ver sección 7: la app no los usa; la recuperación va por SQL Editor).
 create policy "profiles_insert_owner" on profiles
-  for insert with check (get_my_role() = 'owner');
+  for insert to authenticated
+  with check (get_my_role() = 'owner');
 
 create policy "profiles_update_owner" on profiles
-  for update using (get_my_role() = 'owner');
+  for update to authenticated
+  using (get_my_role() = 'owner')
+  with check (get_my_role() = 'owner');
 
 create policy "profiles_delete_owner" on profiles
-  for delete using (get_my_role() = 'owner');
+  for delete to authenticated
+  using (get_my_role() = 'owner');
 
 -- ---------- people ----------
 
@@ -331,26 +357,31 @@ drop policy if exists "people_delete" on people;
 -- Lectura: admin y owner (owner para recuperación/respaldo). Viewer usa get_people_safe();
 -- el observador sin cuenta usa get_people_public(). anon NO tiene ninguna policy.
 create policy "people_select" on people
-  for select using (get_my_role() in ('owner', 'admin'));
+  for select to authenticated
+  using (get_my_role() in ('owner', 'admin'));
 
 -- Escritura: SOLO admin activo (Ricardo). owner no añade, modifica ni borra personas.
 create policy "people_insert" on people
-  for insert with check (get_my_role() = 'admin');
+  for insert to authenticated
+  with check (get_my_role() = 'admin');
 
 create policy "people_update" on people
-  for update using (get_my_role() = 'admin')
+  for update to authenticated
+  using (get_my_role() = 'admin')
   with check (get_my_role() = 'admin');
 
 create policy "people_delete" on people
-  for delete using (get_my_role() = 'admin');
+  for delete to authenticated
+  using (get_my_role() = 'admin');
 
 -- ---------- data_version ----------
 
 drop policy if exists "data_version_select" on data_version;
 
--- Solo autenticados con rol activo pueden leer
+-- Solo autenticados con rol activo pueden leer (viewer: realtime de data_version)
 create policy "data_version_select" on data_version
-  for select using (get_my_role() is not null);
+  for select to authenticated
+  using (get_my_role() is not null);
 
 -- ---------- audit_log ----------
 
@@ -359,11 +390,82 @@ drop policy if exists "audit_log_select" on audit_log;
 -- Solo admin/owner pueden leer la bitácora
 -- Las inserciones las hace audit_trigger_fn() con security definer
 create policy "audit_log_select" on audit_log
-  for select using (get_my_role() in ('owner', 'admin'));
+  for select to authenticated
+  using (get_my_role() in ('owner', 'admin'));
+
+-- ---------- 6c. funciones legacy can_write() / is_active() ----------
+-- Ya no las usa ninguna policy de este esquema. Se eliminan (RESTRICT, nunca CASCADE) SOLO
+-- si pg_depend no registra NINGÚN objeto que dependa de ellas (policy, vista, default,
+-- trigger, extensión...). Si algo desconocido depende, NO se tocan (ni drop ni revoke, para
+-- no romper esa dependencia ni abortar el script) y se emite un WARNING con los dependientes.
+-- Igual si el rol que ejecuta no es dueño de la función (el drop abortaría el script).
+-- Límite conocido: pg_depend no registra llamadas desde cuerpos plpgsql/sql no atómicos; si
+-- existiera uno, tras el drop fallaría con «function does not exist» (falla cerrada).
+
+do $$
+declare
+  r    record;
+  deps text;
+begin
+  for r in
+    select p.oid, p.oid::regprocedure as sig, pg_has_role(p.proowner, 'MEMBER') as can_drop
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = current_schema()
+       and p.proname in ('can_write', 'is_active')
+       -- miembro de una extensión: no es legacy de la app, no se toca
+       and not exists (select 1 from pg_depend e
+                        where e.classid = 'pg_proc'::regclass
+                          and e.objid = p.oid
+                          and e.deptype = 'e')
+  loop
+    select string_agg(pg_describe_object(d.classid, d.objid, d.objsubid), '; ')
+      into deps
+      from pg_depend d
+     where d.refclassid = 'pg_proc'::regclass
+       and d.refobjid = r.oid;
+    if deps is not null then
+      raise warning 'CuadrillaOS: % NO se elimina; dependen de ella: %', r.sig, deps;
+    elsif not r.can_drop then
+      -- dueño ajeno: el drop abortaría el script entero («must be owner»)
+      raise warning 'CuadrillaOS: % NO se elimina; el rol actual no es su dueño', r.sig;
+    else
+      execute format('drop function %s restrict', r.sig);
+    end if;
+  end loop;
+end $$;
 
 -- ==========================================================================
--- 7. REVOKES — defensa en profundidad
+-- 7. PRIVILEGIOS — revocar lo amplio PRIMERO, luego conceder el mínimo
 -- ==========================================================================
+-- Supabase concede por defecto ALL (incl. TRUNCATE, TRIGGER, REFERENCES) a anon y
+-- authenticated en tablas y secuencias nuevas de public. Aquí se recorta a lo que usa la app:
+--   people       select, insert, update, delete  (admin edita/upsert; owner lee/respaldo;
+--                                                  realtime de admin/owner. RLS filtra por rol)
+--   profiles     select, update                  (perfil propio; owner lista y activa/cambia rol)
+--   data_version select                          (realtime del viewer; RLS: rol activo)
+--   audit_log    select                          (panel del owner; inserta el trigger definer)
+-- anon: NINGÚN privilegio de tabla ni de secuencia. service_role no se toca.
+-- Si el script se corta entre revoke y grant, la app queda MÁS cerrada (no más abierta);
+-- re-ejecutar restaura los grants mínimos.
+
+revoke all on table profiles, people, data_version, audit_log from public, anon, authenticated;
+
+grant select, insert, update, delete on table people       to authenticated;
+grant select, update                 on table profiles     to authenticated;
+grant select                         on table data_version to authenticated;
+grant select                         on table audit_log    to authenticated;
+
+-- Secuencia identity de audit_log: solo la usa audit_trigger_fn() (security definer, dueño
+-- de la tabla). Nadie del cliente necesita usage/update (evita setval/nextval desde fuera).
+do $$
+declare
+  seq text := pg_get_serial_sequence(format('%I.audit_log', current_schema()), 'id');
+begin
+  if seq is not null then
+    execute format('revoke all on sequence %s from public, anon, authenticated', seq);
+  end if;
+end $$;
 
 -- get_people_safe: sus grants (solo authenticated) van en la sección 3, justo tras su create.
 
@@ -371,14 +473,10 @@ create policy "audit_log_select" on audit_log
 revoke all on function get_people_public() from public;
 grant execute on function get_people_public() to anon, authenticated;
 
--- Tablas cerradas a anon (sin policies anon + sin privilegios de tabla). Idempotente;
--- no afecta a authenticated, que conserva sus grants y está limitado por RLS.
-revoke all on table profiles, people, data_version, audit_log from anon;
-
 -- bump_data_version: solo el trigger (owner del schema) la llama
 revoke all on function bump_data_version() from public, anon, authenticated;
 
--- get_my_role: solo authenticated
+-- get_my_role: solo authenticated (la evalúan las policies con el rol del usuario)
 revoke all on function get_my_role() from public, anon;
 grant execute on function get_my_role() to authenticated;
 
