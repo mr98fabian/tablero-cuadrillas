@@ -159,7 +159,8 @@ describe('repository: observador usa SOLO la RPC pública y caché propia', () =
   });
   it('store: borrador local solo para admin y reinicio al cambiar de rol', () => {
     const s = read('store.ts');
-    expect(s).toMatch(/if \(!canEditRole\(role, true\)\) draft = null/);
-    expect(s).toMatch(/set\(\{ ready: false, people: \[\]/);
+    // Borrador: solo admin, solo con hidratación remota y solo si es de la misma versión del servidor.
+    expect(s).toMatch(/if \(canEditRole\(role, true\) && hydrated && stored\)/);
+    expect(s).toMatch(/set\(\{ ready: false, hydrated: false, people: \[\]/);
   });
 });

@@ -151,7 +151,11 @@ describe('re-ejecución sobre base existente: get_people_safe() (ERROR 42P13)', 
     expect(drops[0]).toMatch(/get_people_safe/);
     expect(drops[1]).toMatch(/^drop function %s restrict'/);
     expect(noComments).not.toMatch(/drop\s+(table|schema|view|type|publication)\b/i);
-    expect(noComments).not.toMatch(/\btruncate\b|\bdelete\s+from\b/i);
+    // Único «delete from» permitido: dentro de save_people() (borrado del usuario, guardado por versión y umbral).
+    const iSave = noComments.indexOf('create or replace function save_people(');
+    const outside = noComments.slice(0, iSave) + noComments.slice(noComments.indexOf('$$;', noComments.indexOf('$$', iSave) + 2));
+    expect(outside).not.toMatch(/\btruncate\b|\bdelete\s+from\b/i);
+    expect(noComments.match(/\bdelete\s+from\b/gi)?.length).toBe(1);
     expect(noComments).not.toMatch(/drop[^;]*get_my_role/i);
   });
 
@@ -286,7 +290,8 @@ describe('privilegios de tabla mínimos', () => {
       Object.entries(g).map(([t, byRole]) => [t, Object.fromEntries(Object.entries(byRole).map(([r, s]) => [r, [...s].sort()]))]),
     );
     expect(flat).toEqual({
-      people: { authenticated: ['delete', 'insert', 'select', 'update'] },
+      // people: escritura SOLO vía save_people() (transaccional, versión, anti-borrado masivo)
+      people: { authenticated: ['select'] },
       profiles: { authenticated: ['select', 'update'] },
       data_version: { authenticated: ['select'] },
       audit_log: { authenticated: ['select'] },

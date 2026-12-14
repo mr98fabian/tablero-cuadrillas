@@ -78,10 +78,10 @@ function AppShell() {
         e.preventDefault();
         s.undo();
       } else if (e.key === 'Escape') {
-        if (s.confirm) s.set({ confirm: null });
+        if (s.confirm) s.cancelConfirm();
         else if (s.sheet) s.set({ sheet: null });
         else if (s.selectedId || s.focusId) s.select(null);
-      } else if (e.key.toLowerCase() === 'm' && !typing && !s.sheet && canEditRole(s.role, s.online) && s.selectedId && s.selectedId !== BENCH) {
+      } else if (e.key.toLowerCase() === 'm' && !typing && !s.sheet && canEditRole(s.role, s.online) && s.hydrated && s.selectedId && s.selectedId !== BENCH) {
         s.set({ sheet: { type: 'move', id: s.selectedId } });
       }
     };

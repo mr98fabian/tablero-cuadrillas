@@ -7,6 +7,10 @@ import { cachePeople, getCachedPeople } from './offlineCache';
 import { isBadge } from './alerts';
 import { canEditRole, isSafeRole, roleToCacheClass } from './permissions';
 import type { Person } from './types';
+import { planSave, type Baseline, type PeopleRow } from './syncPlan';
+import { MassDeleteError, SyncError, logSaveError } from './saveError';
+
+export type { PeopleRow } from './syncPlan';
 
 // ─── IndexedDB (settings + draft + fallback) ─────────────────────────────────
 
@@ -43,21 +47,6 @@ async function idbSet(key: string, value: unknown): Promise<void> {
 
 // ─── Mapeo Supabase ↔ Person ─────────────────────────────────────────────────
 
-export interface PeopleRow {
-  id: string;
-  name: string;
-  nickname: string | null;
-  role: string;
-  title: string | null;
-  parent_id: string | null;
-  building: string;
-  phone: string | null;
-  certs: Array<{ type: string; expires: string | null }>;
-  circuits_assigned: number | null;
-  circuits_done: number | null;
-  vacant: boolean;
-}
-
 /** Convierte una fila snake_case (tabla o RPC) a Person camelCase. */
 export function rowToPerson(r: PeopleRow): Person {
   return {
@@ -73,23 +62,6 @@ export function rowToPerson(r: PeopleRow): Person {
     ...(r.circuits_assigned != null ? { circuitsAssigned: r.circuits_assigned } : {}),
     ...(r.circuits_done != null ? { circuitsDone: r.circuits_done } : {}),
     ...(r.vacant ? { vacant: true } : {}),
-  };
-}
-
-function personToRow(p: Person): PeopleRow {
-  return {
-    id: p.id,
-    name: p.name,
-    nickname: p.nickname ?? null,
-    role: p.role,
-    title: p.title ?? null,
-    parent_id: p.parentId,
-    building: p.building,
-    phone: p.phone ?? null,
-    certs: p.certs,
-    circuits_assigned: p.circuitsAssigned ?? null,
-    circuits_done: p.circuitsDone ?? null,
-    vacant: p.vacant ?? false,
   };
 }
 
@@ -130,13 +102,26 @@ export function initOnlineListeners(onChange: (online: boolean) => void): () => 
 
 // ─── Load ────────────────────────────────────────────────────────────────────
 
-export interface LoadResult { people: Person[]; cachedAt: string | null; }
+export interface LoadResult {
+  people: Person[];
+  cachedAt: string | null;
+  /**
+   * true SOLO si los datos vienen del servidor en esta llamada (no de caché).
+   * Es el único origen válido para un baseline de guardado.
+   */
+  fromRemote: boolean;
+  /** data_version leída en la misma instantánea (solo admin/owner, solo fromRemote). */
+  version: number | null;
+}
+
+/** Respuesta de get_people_admin(): personas + versión en una sola instantánea. */
+interface AdminSnapshot { version: number | string | null; people: PeopleRow[] | null }
 
 export async function loadPeople(role?: DataRole | null): Promise<LoadResult | undefined> {
   if (!supabase) {
-    // Sin Supabase: modo legacy IndexedDB
+    // Sin Supabase: modo legacy IndexedDB (no hay servidor que borrar)
     const people = await idbGet<Person[]>('people');
-    return people ? { people, cachedAt: null } : undefined;
+    return people ? { people, cachedAt: null, fromRemote: false, version: null } : undefined;
   }
 
   // Sin rol activo: no devolver caché ni datos
@@ -146,6 +131,7 @@ export async function loadPeople(role?: DataRole | null): Promise<LoadResult | u
 
   try {
     let people: Person[];
+    let version: number | null = null;
 
     if (role === 'public') {
       // Observador sin cuenta: SOLO la RPC pública (lista explícita de columnas, sin teléfonos ni badges)
@@ -158,78 +144,117 @@ export async function loadPeople(role?: DataRole | null): Promise<LoadResult | u
       if (error) throw error;
       people = (data as PeopleRow[]).map(safeRowToPerson);
     } else {
-      // Admin/owner: lectura directa de la tabla
-      const { data, error } = await supabase.from('people').select('*');
+      // Admin/owner: personas + versión en UNA instantánea. Falla (42501) si el rol no está
+      // activo: nunca «0 personas» silencioso por RLS, que antes se tomaba como tablero vacío.
+      const { data, error } = await supabase.rpc('get_people_admin');
       if (error) throw error;
-      people = (data as PeopleRow[]).map(rowToPerson);
+      const snap = data as AdminSnapshot | null;
+      const v = Number(snap?.version);
+      if (!snap || !Array.isArray(snap.people) || !Number.isFinite(v)) {
+        throw new SyncError('RESPUESTA_INVALIDA', 'Respuesta de get_people_admin sin people/version');
+      }
+      people = snap.people.map(rowToPerson);
+      version = v;
     }
 
     isOnline = true;
     cachedAt = null;
     // Cachear para offline (separado por clase)
     await cachePeople(people, clase);
-    // Devolver hora del cache recién escrito
-    return { people, cachedAt: new Date().toISOString() };
-  } catch {
-    // Sin conexión: leer caché de la misma clase
+    return { people, cachedAt: new Date().toISOString(), fromRemote: true, version };
+  } catch (err) {
+    logSaveError('load', err);
+    // Sin conexión o error: leer caché de la misma clase. Solo LECTURA: nunca es baseline.
     isOnline = false;
     const cached = await getCachedPeople(clase);
     if (cached) {
       cachedAt = cached.cachedAt;
       const list = isSafeRole(role) ? sanitizeSafePeople(cached.people) : cached.people;
-      return { people: list, cachedAt: cached.cachedAt };
+      return { people: list, cachedAt: cached.cachedAt, fromRemote: false, version: null };
     }
     return undefined;
   }
 }
 
-// ─── Save (sync diffs a Supabase) ───────────────────────────────────────────
+// ─── Save (RPC transaccional save_people) ───────────────────────────────────
 
-let lastSynced: Person[] = [];
+/**
+ * Baseline confirmado por el servidor. null ⇒ no hidratado ⇒ no se escribe nada.
+ * Solo lo fijan: una carga remota exitosa de admin (con versión) o un guardado exitoso.
+ */
+let baseline: Baseline | null = null;
 
-export function setLastSynced(people: Person[]) {
-  lastSynced = people;
+export function setBaseline(b: Baseline | null) {
+  baseline = b;
+}
+export function getBaseline(): Baseline | null {
+  return baseline;
+}
+/** Fija el baseline desde un LoadResult, solo si es remoto y trae versión. Devuelve si lo fijó. */
+export function adoptLoad(r: LoadResult | undefined): boolean {
+  if (r && r.fromRemote && r.version != null && Number.isFinite(r.version)) {
+    baseline = { version: r.version, people: r.people };
+    return true;
+  }
+  return false;
 }
 
-export async function savePeople(current: Person[], role?: DataRole | null): Promise<void> {
+/** Guardados en curso: se serializan para que cada uno parta del baseline del anterior. */
+let chain: Promise<unknown> = Promise.resolve();
+let inflight = 0;
+export const isSaving = () => inflight > 0;
+
+export type SaveOutcome = 'noop' | 'saved';
+
+export interface SaveOptions {
+  /**
+   * Número EXACTO de borrados que el usuario confirmó en un diálogo explícito.
+   * El autosave nunca lo pasa; sin él, un borrado masivo se rechaza (MassDeleteError).
+   */
+  confirmDeletes?: number;
+}
+
+export function savePeople(current: Person[], role?: DataRole | null, opts: SaveOptions = {}): Promise<SaveOutcome> {
+  const run = () => doSave(current, role, opts);
+  const p = chain.then(run, run);
+  chain = p.catch(() => undefined);
+  return p;
+}
+
+async function doSave(current: Person[], role: DataRole | null | undefined, opts: SaveOptions): Promise<SaveOutcome> {
   // Solo el admin escribe; cualquier otro rol (owner, viewer, public) nunca llega a la red
-  if (!supabase || !isOnline || !canEditRole(role, true)) {
-    // Offline: NO escribimos a IDB 'people' (loadPeople con Supabase nunca lo lee)
-    return;
+  if (!supabase || !canEditRole(role, true)) return 'noop';
+
+  const plan = planSave(baseline, current);
+  if (plan.kind === 'noop') return 'noop';
+  if (plan.kind === 'blocked') {
+    throw new SyncError('NO_HIDRATADO', 'No hay copia confirmada del servidor; no se escribió nada.');
+  }
+  if (!isOnline) throw new SyncError('SIN_CONEXION', 'Sin conexión: el cambio no se envió.');
+  if (plan.needsConfirm && opts.confirmDeletes !== plan.deleteIds.length) {
+    throw new MassDeleteError(plan.deleteIds.length, plan.total);
   }
 
-  const prevMap = new Map(lastSynced.map((p) => [p.id, p]));
-  const currMap = new Map(current.map((p) => [p.id, p]));
-
-  const toInsert: PeopleRow[] = [];
-  const toUpdate: PeopleRow[] = [];
-  const toDeleteIds: string[] = [];
-
-  for (const p of current) {
-    const prev = prevMap.get(p.id);
-    if (!prev) {
-      toInsert.push(personToRow(p));
-    } else if (JSON.stringify(prev) !== JSON.stringify(p)) {
-      toUpdate.push(personToRow(p));
-    }
+  inflight++;
+  try {
+    const { data, error } = await supabase.rpc('save_people', {
+      p_base_version: plan.baseVersion,
+      p_upserts: plan.upserts,
+      p_delete_ids: plan.deleteIds,
+      p_confirm_deletes: plan.needsConfirm ? plan.deleteIds.length : null,
+    });
+    if (error) throw error;
+    const v = Number((data as { version?: unknown } | null)?.version);
+    if (!Number.isFinite(v)) throw new SyncError('RESPUESTA_INVALIDA', 'save_people no devolvió versión');
+    // Solo tras éxito COMPLETO (transacción confirmada) avanza el baseline.
+    baseline = { version: v, people: current };
+  } finally {
+    inflight--;
   }
 
-  for (const p of lastSynced) {
-    if (!currMap.has(p.id)) toDeleteIds.push(p.id);
-  }
-
-  if (!toInsert.length && !toUpdate.length && !toDeleteIds.length) return;
-
-  const ops: PromiseLike<unknown>[] = [];
-  if (toInsert.length) ops.push(supabase.from('people').insert(toInsert).then(({ error }) => { if (error) throw error; }));
-  if (toUpdate.length) ops.push(supabase.from('people').upsert(toUpdate).then(({ error }) => { if (error) throw error; }));
-  if (toDeleteIds.length) ops.push(supabase.from('people').delete().in('id', toDeleteIds).then(({ error }) => { if (error) throw error; }));
-
-  await Promise.all(ops);
-  lastSynced = current;
-
-  // Actualizar caché
+  // Actualizar caché (best effort: el servidor ya confirmó)
   await cachePeople(current, 'editor');
+  return 'saved';
 }
 
 // ─── Realtime ────────────────────────────────────────────────────────────────
@@ -286,7 +311,17 @@ export { clearAllCache, clearPublicCache } from './offlineCache';
 
 // ─── Draft & Settings (siempre IndexedDB, son locales) ──────────────────────
 
-export const loadDraft = () => idbGet<Person[] | null>('draft');
-export const saveDraft = (draft: Person[] | null) => idbSet('draft', draft);
+/** Borrador guardado con la versión del servidor sobre la que se empezó. */
+export interface StoredDraft { people: Person[]; baseVersion: number | null }
+
+/** Lee el borrador. Formato viejo (arreglo sin versión) ⇒ baseVersion null (se trata como viejo). */
+export async function loadDraft(): Promise<StoredDraft | null> {
+  const raw = await idbGet<Person[] | StoredDraft | null>('draft');
+  if (!raw) return null;
+  if (Array.isArray(raw)) return { people: raw, baseVersion: null };
+  return Array.isArray(raw.people) ? { people: raw.people, baseVersion: raw.baseVersion ?? null } : null;
+}
+export const saveDraft = (draft: Person[] | null, baseVersion: number | null) =>
+  idbSet('draft', draft ? ({ people: draft, baseVersion } satisfies StoredDraft) : null);
 export const loadSettings = <T>() => idbGet<T>('settings');
 export const saveSettings = (s: unknown) => idbSet('settings', s);

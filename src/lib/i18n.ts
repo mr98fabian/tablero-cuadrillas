@@ -70,7 +70,7 @@ const es = {
   posterTitle: 'Póster para imprimir', printNow: 'Imprimir ahora', posterHint: 'Así saldrá en papel: lo que estás viendo ahora, con fecha y hora. No incluye teléfonos.',
   printedOn: 'Impreso el', qrAlt: 'Código QR', qrCaption: 'Escanea para ver la versión al día',
   backupBad: 'Ese archivo no es un respaldo de este tablero.', backupOpened: 'Respaldo abierto: {n} personas',
-  wipeTitle: '¿Vaciar toda la lista?', wipeBody: 'Se borran las {n} personas de este dispositivo. Puedes deshacerlo justo después.', wipeOk: 'Sí, vaciar', wiped: 'Lista vaciada',
+  wipeTitle: '¿Vaciar toda la lista?', wipeBody: 'Se borran las {n} personas del servidor, para todos. Te pediremos confirmar el número exacto antes de borrar.', wipeOk: 'Sí, vaciar', wiped: 'Lista vaciada',
   display: 'Pantalla', sunOn: 'Activar Modo sol', sunOff: 'Quitar Modo sol', planning: 'Planear', yourList: 'Tu lista',
   loadList: 'Cargar lista de gente', saveBackup: 'Guardar respaldo', openBackup: 'Abrir respaldo',
   sampleCleared: 'Datos de ejemplo borrados', clearSample: 'Borrar datos de ejemplo', wipeAll: 'Vaciar toda la lista',
@@ -108,6 +108,14 @@ const es = {
   activateAsViewer: 'Activar como Viewer', activateAsAdmin: 'Activar como Admin',
   // Save error
   saveError: 'No se pudo guardar',
+  saveErrorShort: 'Sin guardar',
+  draftStale: 'Se descartó un borrador viejo: era de otra versión del tablero y aplicarlo podía borrar gente.',
+  draftOutdated: 'El tablero cambió desde que abriste el borrador. Descártalo y vuelve a empezar; aplicarlo podría borrar o pisar cambios nuevos.',
+  massDeleteTitle: '¿Borrar {n} personas del servidor?',
+  massDeleteBody: 'Este cambio borraría {n} de {total} personas para todos. Si no fue intencional, pulsa Cancelar: no se borra nada y el tablero se restaura desde el servidor.',
+  massDeleteOk: 'Sí, borrar {n}',
+  massDeleteCancelled: 'No se borró nada. Tablero restaurado desde el servidor.',
+  massDeleteCancelledOffline: 'No se borró nada, pero no se pudo recargar del servidor. Recarga la página.',
 };
 
 export type TKey = keyof typeof es;
@@ -184,7 +192,7 @@ const en: Record<TKey, string> = {
   posterTitle: 'Poster to print', printNow: 'Print now', posterHint: 'This is how it prints: what you are looking at now, with date and time. No phone numbers.',
   printedOn: 'Printed', qrAlt: 'QR code', qrCaption: 'Scan to see the current version',
   backupBad: 'That file is not a backup from this board.', backupOpened: 'Backup opened: {n} people',
-  wipeTitle: 'Clear the whole list?', wipeBody: 'All {n} people are removed from this device. You can undo right after.', wipeOk: 'Yes, clear it', wiped: 'List cleared',
+  wipeTitle: 'Clear the whole list?', wipeBody: 'All {n} people are removed from the server, for everyone. You will confirm the exact number before anything is deleted.', wipeOk: 'Yes, clear it', wiped: 'List cleared',
   display: 'Screen', sunOn: 'Turn on Sun mode', sunOff: 'Turn off Sun mode', planning: 'Plan', yourList: 'Your list',
   loadList: 'Load people list', saveBackup: 'Save backup', openBackup: 'Open backup',
   sampleCleared: 'Sample data removed', clearSample: 'Remove sample data', wipeAll: 'Clear the whole list',
@@ -222,6 +230,14 @@ const en: Record<TKey, string> = {
   activateAsViewer: 'Activate as Viewer', activateAsAdmin: 'Activate as Admin',
   // Save error
   saveError: 'Could not save',
+  saveErrorShort: 'Not saved',
+  draftStale: 'An old draft was discarded: it belonged to another version of the board and applying it could delete people.',
+  draftOutdated: 'The board changed since you opened the draft. Discard it and start again; applying it could delete or overwrite new changes.',
+  massDeleteTitle: 'Delete {n} people from the server?',
+  massDeleteBody: 'This change would delete {n} of {total} people for everyone. If it was not intended, press Cancel: nothing is deleted and the board is restored from the server.',
+  massDeleteOk: 'Yes, delete {n}',
+  massDeleteCancelled: 'Nothing was deleted. Board restored from the server.',
+  massDeleteCancelledOffline: 'Nothing was deleted, but the board could not reload from the server. Reload the page.',
 };
 
 export type Lang = 'es' | 'en';

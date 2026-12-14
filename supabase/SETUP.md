@@ -120,6 +120,14 @@ Para otras cuentas por usuario: mismo procedimiento con `<usuario>@usuarios.rica
 3. Merge/deploy del front.
 4. Verificación anónima (ventana privada, sin sesión): «Entrar como observador» muestra el organigrama sin teléfonos/badges; en consola `fetch` a `/rest/v1/people` con la anon key devuelve 401/403 o `[]`; `rpc/get_people_public` devuelve datos sin `phone` ni badges; intentar `signUp` devuelve error.
 
+## Guardado seguro (desde el incidente de dic-2026)
+
+- La app de admin **no** escribe `people` directo: lee con `get_people_admin()` (personas + `data_version` en una instantánea) y guarda con `save_people(base_version, upserts, delete_ids, confirm_deletes)`, en una transacción. Rechaza con `40001` si la versión cambió.
+- `authenticated` solo tiene `select` sobre `people`. Un cliente viejo/cacheado que intente insert/update/delete directo recibe `42501` y no borra.
+- Borrado masivo (vaciar la tabla, más de 5 filas, o 2+ filas y más del 20 %) exige confirmación con el número exacto. Lo bloquea también el trigger por sentencia `people_mass_delete_guard` para **cualquier** ruta (incluido el SQL Editor). Para un mantenimiento legítimo: `select set_config('cuadrilla.mass_delete_ok', '<n exacto>', true);` en la misma transacción.
+- `title` es `not null default ''`.
+- `supabase/manual/` contiene scripts **manuales** de un solo uso (p. ej. la restauración del incidente). No se ejecutan al aplicar el esquema.
+
 ## MCP remoto de Ricardo (`/api/mcp`)
 
 Servidor MCP en una función de Vercel. Detalle completo en el reporte de la fase 2; kit para Ricardo en `docs/kit-ricardo-mcp.md`.

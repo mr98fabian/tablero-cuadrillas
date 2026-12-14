@@ -18,6 +18,13 @@ function fn(name: string): string {
   return code.slice(i, code.indexOf('$$;', start + 2) + 3);
 }
 
+function walkFiles(dir: string): string[] {
+  return readdirSync(join(root, dir)).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(join(root, p)).isDirectory() ? walkFiles(p) : [p];
+  });
+}
+
 const TABLES = ['mcp_tokens', 'mcp_rate', 'mcp_audit'];
 const FUNCS = ['mcp_person_safe', 'mcp_authenticate', 'mcp_rate_hit', 'mcp_write_person', 'mcp_issue_token', 'mcp_revoke_token'];
 
@@ -46,7 +53,7 @@ describe('mcp.sql: tablas solo servidor', () => {
     expect(code).not.toMatch(/\bgrant\s+(all|[^;]*\b(truncate|trigger|references)\b)/i);
   });
   it('tokens: solo hash SHA-256 hex, único (índice), scopes read/write, expiración y revocación', () => {
-    expect(code).toMatch(/token_hash\s+text not null unique check \(token_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/);
+    expect(code).toMatch(/token_hash\s+text not null constraint mcp_tokens_token_hash_key unique\s+constraint mcp_tokens_token_hash_hex check \(token_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/);
     expect(code).toMatch(/scopes <@ array\['read', 'write'\]/);
     for (const c of ['expires_at', 'revoked_at', 'last_used_at']) expect(fn('mcp_authenticate') + code).toContain(c);
     expect(code).not.toMatch(/\btoken\s+text\b/); // nunca una columna con el token en claro
@@ -102,6 +109,127 @@ describe('mcp.sql: reglas impuestas también en SQL', () => {
   });
   it('schema.sql del observador no se modificó para el MCP', () => {
     expect(read('supabase/schema.sql')).not.toMatch(/mcp_/);
+  });
+});
+
+/**
+ * Esquema vivo heredado: mcp_tokens/mcp_audit ya existían con otro diseño (nombre, creado_por,
+ * args, resultado, detalle, ip; tabla mcp_proposals). CREATE TABLE IF NOT EXISTS no las toca, así
+ * que el mcp.sql original "aplicaba" pero las RPC fallaban al ejecutarse (column "hint" does not
+ * exist). Estas pruebas habrían cazado ese hueco. Estáticas: no ejecutan SQL.
+ */
+describe('mcp.sql: esquema heredado (reconciliación no destructiva)', () => {
+  const cols = (list: string) => list.split(',').map((c) => c.trim()).filter(Boolean).sort();
+  const insertCols = (table: string): string[] => {
+    const m = code.match(new RegExp(`insert into ${table}(?: as \\w+)? \\(([^)]*)\\)`));
+    expect(m, `insert into ${table}`).not.toBeNull();
+    return cols(m![1]);
+  };
+  const addCols = (table: string) =>
+    [...code.matchAll(new RegExp(`alter table ${table} add column if not exists (\\w+)`, 'g'))].map((m) => m[1]);
+
+  it('transacción única y preflight de tipos ANTES de crear o alterar nada', () => {
+    expect(code.trim()).toMatch(/^begin;/);
+    expect(code.trim()).toMatch(/commit;$/);
+    const pre = code.indexOf('abortado sin cambios');
+    expect(pre).toBeGreaterThan(-1);
+    expect(pre).toBeLessThan(code.indexOf('create table'));
+    expect(pre).toBeLessThan(code.indexOf('alter table'));
+    expect(code).toMatch(/raise exception 'mcp\.sql: faltan people\/profiles/);
+  });
+
+  it('sin operaciones destructivas: nada de drop table/column/function/policy, truncate ni delete de tokens/audit', () => {
+    expect(code).not.toMatch(/\bdrop\s+(table|column|schema|function|policy|index|constraint|type|view|sequence|trigger)\b/i);
+    expect(code).not.toMatch(/\btruncate\b/i);
+    expect(code).not.toMatch(/delete from (mcp_tokens|mcp_audit|mcp_proposals|people|profiles)\b/i);
+    expect(code).not.toMatch(/\bnot valid\b/i); // un CHECK not valid se re-evalúa en UPDATE: bloquearía revocar
+    expect(code).not.toMatch(/alter column \S+ (set data )?type\b/i); // no convierte tipos vivos
+    expect(code).not.toMatch(/update mcp_(tokens|audit) set (?!last_used_at|revoked_at)/); // no reescribe filas heredadas
+    // el único "drop" permitido es aflojar NOT NULL de columnas heredadas
+    for (const m of code.matchAll(/\bdrop\b[^;']*/gi)) expect(m[0]).toMatch(/^drop not null/);
+  });
+
+  it('idempotencia: tablas/índices if not exists, columnas add column if not exists, constraints con guarda por nombre', () => {
+    expect(code).not.toMatch(/add column (?!if not exists)/);
+    expect(code).not.toMatch(/create (unique )?index (?!if not exists)/);
+    for (const c of ['mcp_tokens_token_hash_hex', 'mcp_tokens_scopes_valid', 'mcp_tokens_hint_len', 'mcp_tokens_label_len']) {
+      expect(code).toMatch(new RegExp(`conname = '${c}'`));
+      expect(code).toMatch(new RegExp(`add constraint ${c}\\b`));
+    }
+    // cada add constraint va precedido de su comprobación de filas existentes
+    for (const m of code.matchAll(/alter table mcp_tokens add constraint (\w+)/g)) {
+      const before = code.slice(code.lastIndexOf(`conname = '${m[1]}'`, m.index), m.index);
+      expect(before, m[1]).toMatch(/if exists \(select 1 from mcp_tokens/);
+    }
+  });
+
+  it('reconcilia en tablas preexistentes TODA columna que la API lee o escribe', () => {
+    const tokenCols = new Set<string>([
+      ...insertCols('mcp_tokens'),
+      // alias t = mcp_tokens dentro de las funciones que lo consultan
+      ...[...(fn('mcp_authenticate') + fn('mcp_write_person')).matchAll(/\bt\.(\w+)/g)].map((m) => m[1]),
+      ...read('scripts/mcp-token.mjs').match(/\/mcp_tokens\?select=([\w,]+)/)![1].split(','),
+    ]);
+    tokenCols.delete('id'); // id lo comprueba el preflight (PK uuid); no se puede "añadir"
+    for (const c of tokenCols) expect(addCols('mcp_tokens'), `mcp_tokens.${c}`).toContain(c);
+    for (const c of insertCols('mcp_rate')) expect(addCols('mcp_rate'), `mcp_rate.${c}`).toContain(c);
+    for (const c of insertCols('mcp_audit')) expect(addCols('mcp_audit'), `mcp_audit.${c}`).toContain(c);
+    expect(addCols('mcp_audit')).toContain('created_at'); // mcp_audit_created_idx
+    // columnas añadidas nullable (una NOT NULL nueva fallaría con filas heredadas)
+    expect(code).not.toMatch(/add column if not exists [^;]*not null/);
+    // y el preflight valida el tipo de cada una (y de id)
+    for (const c of [...tokenCols, 'id']) expect(code, `preflight mcp_tokens.${c}`).toMatch(new RegExp(`\\('mcp_tokens', '${c}',`));
+    for (const c of insertCols('mcp_audit')) expect(code, `preflight mcp_audit.${c}`).toMatch(new RegExp(`\\('mcp_audit',\\s+'${c}',`));
+    for (const c of insertCols('mcp_rate')) expect(code, `preflight mcp_rate.${c}`).toMatch(new RegExp(`\\('mcp_rate',\\s+'${c}',`));
+  });
+
+  it('columnas heredadas NOT NULL sin default no rompen los INSERT: lista blanca = columnas de cada INSERT', () => {
+    for (const t of ['mcp_tokens', 'mcp_rate', 'mcp_audit']) {
+      const m = code.match(new RegExp(`c\\.relname = '${t}'\\s+and a\\.attname in \\(([^)]*)\\)`));
+      expect(m, `lista ${t}`).not.toBeNull();
+      expect(cols(m![1].replace(/'/g, '')), t).toEqual(insertCols(t));
+    }
+    expect(code).toMatch(/a\.attnotnull and not a\.atthasdef and a\.attidentity = '' and a\.attgenerated = ''/);
+    expect(code).toMatch(/alter table %s alter column %I drop not null/);
+    // id/created_at omitidos por los INSERT: default seguro (uuid / identity tras max(id) / now())
+    expect(code).toMatch(/alter column id set default gen_random_uuid\(\)/);
+    expect(code).toMatch(/alter column id add generated by default as identity/);
+    expect(code).toMatch(/setval\(%L, coalesce\(\(select max\(id\) from %s\), 0\) \+ 1, false\)/);
+    expect(code).toMatch(/alter column created_at set default now\(\)/);
+  });
+
+  it('instalación fresca no depende de columnas heredadas', () => {
+    // fuera de literales ('nombre' es un mensaje de error de mcp_write_person, no una columna)
+    expect(code.replace(/'[^']*'/g, "''")).not.toMatch(/\b(nombre|creado_por|args|resultado|detalle|ip)\b/);
+  });
+
+  it('mcp_proposals: no se crea (la API no la usa) pero toda relación/secuencia/función mcp_* queda cerrada al cliente', () => {
+    expect(code).not.toMatch(/create table[^;]*mcp_proposals/);
+    for (const f of [...walkFiles('server'), 'api/mcp.ts', 'scripts/mcp-token.mjs']) expect(read(f), f).not.toMatch(/mcp_proposals/);
+    expect(code).toMatch(/c\.relname like 'mcp\\_%'/);
+    expect(code).toMatch(/execute format\('alter table %s enable row level security', r\.rel\)/);
+    expect(code).toMatch(/execute format\('revoke all on table %s from public, anon, authenticated', r\.rel\)/);
+    expect(code).toMatch(/execute format\('revoke all on sequence %s from public, anon, authenticated', r\.seq\)/);
+    expect(code).toMatch(/p\.proname like 'mcp\\_%'/);
+    expect(code).toMatch(/execute format\('revoke all on function %s from public, anon, authenticated', r\.fn\)/);
+  });
+
+  it('cada RPC que llaman server/mcp y scripts/mcp-token.mjs existe con EXACTAMENTE esos parámetros', () => {
+    const calls: Array<[string, string[]]> = [];
+    for (const m of read('server/mcp/db.ts').matchAll(/rpc\('(\w+)',\s*\{([\s\S]*?)\}\)/g)) {
+      calls.push([m[1], [...m[2].matchAll(/\b(p_\w+)\s*:/g)].map((k) => k[1])]);
+    }
+    for (const m of read('scripts/mcp-token.mjs').matchAll(/rest\('\/rpc\/(\w+)',[\s\S]*?JSON\.stringify\(\{([\s\S]*?)\}\)/g)) {
+      calls.push([m[1], [...m[2].matchAll(/\b(p_\w+)\s*:/g)].map((k) => k[1])]);
+    }
+    expect(calls.map((c) => c[0]).sort()).toEqual(['mcp_authenticate', 'mcp_issue_token', 'mcp_rate_hit', 'mcp_revoke_token', 'mcp_write_person']);
+    for (const [name, keys] of calls) {
+      const head = fn(name).match(/function \w+\(([\s\S]*?)\)\s*returns/);
+      expect(head, name).not.toBeNull();
+      const params = [...head![1].matchAll(/\b(p_\w+)\s+\w/g)].map((p) => p[1]);
+      expect(keys.sort(), name).toEqual(params.sort());
+      expect(head![1], `${name} sin defaults: PostgREST exige todos`).not.toMatch(/\bdefault\b/);
+    }
   });
 });
 

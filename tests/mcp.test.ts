@@ -387,7 +387,7 @@ describe('jerarquía y validación', () => {
     expect(r.isError).toBe(false);
     const w = db.writes[0]!;
     expect(w.op).toBe('insert');
-    expect(w.values).toEqual({ name: 'Nuevo Uno', role: 'journeyman', parent_id: 'f1', building: 'A' });
+    expect(w.values).toEqual({ name: 'Nuevo Uno', role: 'journeyman', parent_id: 'f1', building: 'A', title: '' });
     expect(w.id).toMatch(/^[0-9a-f-]{36}$/);
   });
   it('añadir con jefe de puesto incorrecto / super sin jefe / jefatura → rechazo', async () => {
