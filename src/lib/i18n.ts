@@ -85,6 +85,7 @@ const es = {
   logout: 'Cerrar sesión', logoutConfirm: '¿Cerrar sesión?',
   noPermission: 'No tienes permiso para esta acción.',
   offlineBanner: 'Sin conexión — datos de las {time}', offlineNoEdit: 'Editar requiere conexión a internet.',
+  loadErrorReadOnly: 'Solo lectura hasta que cargue del servidor.', retryLoad: 'Reintentar',
   // User management (owner)
   userPanelTitle: 'Usuarios y auditoría', userManage: 'Usuarios', userInvite: 'Invitar usuario',
   userName: 'Nombre', userRole: 'Rol', userCreate: 'Crear usuario',
@@ -207,6 +208,7 @@ const en: Record<TKey, string> = {
   logout: 'Sign out', logoutConfirm: 'Sign out?',
   noPermission: 'You do not have permission for this action.',
   offlineBanner: 'Offline — data from {time}', offlineNoEdit: 'Editing requires an internet connection.',
+  loadErrorReadOnly: 'Read-only until the server loads.', retryLoad: 'Retry',
   // User management (owner)
   userPanelTitle: 'Users & audit log', userManage: 'Users', userInvite: 'Invite user',
   userName: 'Name', userRole: 'Role', userCreate: 'Create user',

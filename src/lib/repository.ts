@@ -8,7 +8,7 @@ import { isBadge } from './alerts';
 import { canEditRole, isSafeRole, roleToCacheClass } from './permissions';
 import type { Person } from './types';
 import { planSave, type Baseline, type PeopleRow } from './syncPlan';
-import { MassDeleteError, SyncError, logSaveError } from './saveError';
+import { MassDeleteError, SyncError, isNetworkError, logSaveError, toSaveErrorInfo, type SaveErrorInfo } from './saveError';
 
 export type { PeopleRow } from './syncPlan';
 
@@ -58,7 +58,8 @@ export function rowToPerson(r: PeopleRow): Person {
     parentId: r.parent_id,
     building: r.building ?? '',
     ...(r.phone ? { phone: r.phone } : {}),
-    certs: r.certs ?? [],
+    // Filas restauradas/heredadas pueden traer certs no-arreglo: nunca romper el render.
+    certs: Array.isArray(r.certs) ? r.certs : [],
     ...(r.circuits_assigned != null ? { circuitsAssigned: r.circuits_assigned } : {}),
     ...(r.circuits_done != null ? { circuitsDone: r.circuits_done } : {}),
     ...(r.vacant ? { vacant: true } : {}),
@@ -70,7 +71,7 @@ export function rowToPerson(r: PeopleRow): Person {
  * servidor fallara: fuerza phone = null y quita cualquier cert de tipo badge/gafete.
  */
 export function safeRowToPerson(r: PeopleRow): Person {
-  const p = rowToPerson({ ...r, phone: null, certs: (r.certs ?? []).filter((c) => !isBadge(c?.type ?? '')) });
+  const p = rowToPerson({ ...r, phone: null, certs: (Array.isArray(r.certs) ? r.certs : []).filter((c) => !isBadge(c?.type ?? '')) });
   delete p.phone;
   return p;
 }
@@ -112,10 +113,87 @@ export interface LoadResult {
   fromRemote: boolean;
   /** data_version leída en la misma instantánea (solo admin/owner, solo fromRemote). */
   version: number | null;
+  /**
+   * El servidor RESPONDIÓ con error (no es falta de red). La UI lo muestra con su código en vez
+   * de «Sin conexión». people es la caché de solo lectura (o vacío) y nunca es baseline.
+   */
+  error?: SaveErrorInfo | null;
 }
 
 /** Respuesta de get_people_admin(): personas + versión en una sola instantánea. */
 interface AdminSnapshot { version: number | string | null; people: PeopleRow[] | null }
+
+/** Columnas explícitas de people (las mismas que devuelve get_people_admin). */
+export const ADMIN_PEOPLE_COLUMNS =
+  'id,name,nickname,role,title,parent_id,building,phone,certs,circuits_assigned,circuits_done,vacant';
+
+/** Intentos de lectura directa con versión estable antes de rendirse. */
+const DIRECT_READ_ATTEMPTS = 3;
+
+function parseAdminSnapshot(data: unknown): { people: Person[]; version: number } {
+  const snap = data as AdminSnapshot | null;
+  const v = snap?.version == null ? NaN : Number(snap.version);
+  if (!snap || !Array.isArray(snap.people) || !Number.isFinite(v)) {
+    throw new SyncError('RESPUESTA_INVALIDA', 'Respuesta de get_people_admin sin people/version');
+  }
+  return { people: snap.people.map(rowToPerson), version: v };
+}
+
+async function readDataVersion(): Promise<number> {
+  const { data, error } = await supabase!.from('data_version').select('version').eq('id', 1).maybeSingle();
+  if (error) throw error;
+  const raw = (data as { version?: unknown } | null)?.version;
+  const v = raw == null ? NaN : Number(raw);
+  // RLS de data_version exige rol activo: 0 filas ⇒ la sesión no tiene rol (nunca «tablero vacío»).
+  if (!Number.isFinite(v)) throw new SyncError('SIN_VERSION', 'data_version no visible para esta sesión');
+  return v;
+}
+
+/**
+ * Respaldo SOLO DE LECTURA para admin/owner si get_people_admin() falla en el servidor:
+ * versión → people → versión. Cada cambio en people sube data_version en la misma transacción
+ * (trigger people_audit), así que si ambas lecturas coinciden, people corresponde a esa versión
+ * (instantánea equivalente a get_people_admin). Usa solo los grants SELECT que deja schema.sql
+ * (people: RLS owner/admin; data_version: RLS rol activo). Nunca escribe en tablas.
+ */
+async function loadAdminDirect(): Promise<{ people: Person[]; version: number }> {
+  for (let i = 0; i < DIRECT_READ_ATTEMPTS; i++) {
+    const before = await readDataVersion();
+    const { data, error } = await supabase!.from('people').select(ADMIN_PEOPLE_COLUMNS).order('id');
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new SyncError('RESPUESTA_INVALIDA', 'people no devolvió filas');
+    const after = await readDataVersion();
+    if (before === after) return { people: (data as unknown as PeopleRow[]).map(rowToPerson), version: after };
+  }
+  throw new SyncError('VERSION_INESTABLE', 'data_version cambió durante la lectura');
+}
+
+/** Admin/owner: get_people_admin(); si el SERVIDOR la rechaza o falta, lectura directa versionada. */
+async function loadAdmin(): Promise<{ people: Person[]; version: number }> {
+  let rpcErr: unknown;
+  try {
+    const { data, error } = await supabase!.rpc('get_people_admin');
+    if (error) throw error;
+    return parseAdminSnapshot(data);
+  } catch (err) {
+    if (isNetworkError(err)) throw err; // sin red: el respaldo tampoco llegaría
+    rpcErr = err;
+  }
+  logSaveError('load:get_people_admin', rpcErr);
+  try {
+    const r = await loadAdminDirect();
+    console.warn('[cuadrilla:load] get_people_admin falló; cargado por lectura directa versionada', toSaveErrorInfo(rpcErr).code);
+    return r;
+  } catch (err) {
+    logSaveError('load:directo', err);
+    // Sin red a mitad del respaldo ⇒ offline; si no, el error ORIGINAL de la RPC (causa raíz)
+    // con el del respaldo como detalle, para diagnosticar sin consola.
+    if (isNetworkError(err)) throw err;
+    const a = toSaveErrorInfo(rpcErr);
+    const b = toSaveErrorInfo(err);
+    throw { code: a.code, message: a.message, hint: a.hint, details: [a.details, `respaldo directo: ${b.code ?? ''} ${b.message}`.trim()].filter(Boolean).join(' · ') };
+  }
+}
 
 export async function loadPeople(role?: DataRole | null): Promise<LoadResult | undefined> {
   if (!supabase) {
@@ -144,17 +222,8 @@ export async function loadPeople(role?: DataRole | null): Promise<LoadResult | u
       if (error) throw error;
       people = (data as PeopleRow[]).map(safeRowToPerson);
     } else {
-      // Admin/owner: personas + versión en UNA instantánea. Falla (42501) si el rol no está
-      // activo: nunca «0 personas» silencioso por RLS, que antes se tomaba como tablero vacío.
-      const { data, error } = await supabase.rpc('get_people_admin');
-      if (error) throw error;
-      const snap = data as AdminSnapshot | null;
-      const v = Number(snap?.version);
-      if (!snap || !Array.isArray(snap.people) || !Number.isFinite(v)) {
-        throw new SyncError('RESPUESTA_INVALIDA', 'Respuesta de get_people_admin sin people/version');
-      }
-      people = snap.people.map(rowToPerson);
-      version = v;
+      // Admin/owner: personas + versión en UNA instantánea (RPC, o respaldo versionado).
+      ({ people, version } = await loadAdmin());
     }
 
     isOnline = true;
@@ -164,15 +233,19 @@ export async function loadPeople(role?: DataRole | null): Promise<LoadResult | u
     return { people, cachedAt: new Date().toISOString(), fromRemote: true, version };
   } catch (err) {
     logSaveError('load', err);
-    // Sin conexión o error: leer caché de la misma clase. Solo LECTURA: nunca es baseline.
-    isOnline = false;
+    // Solo un fallo de RED es «sin conexión». Si el servidor respondió con error, hay conexión:
+    // se informa el error real (código) y se muestra la caché como solo lectura.
+    const network = isNetworkError(err);
+    isOnline = !network;
+    const error = network ? null : toSaveErrorInfo(err);
+    // Caché de la misma clase. Solo LECTURA: nunca es baseline.
     const cached = await getCachedPeople(clase);
     if (cached) {
       cachedAt = cached.cachedAt;
       const list = isSafeRole(role) ? sanitizeSafePeople(cached.people) : cached.people;
-      return { people: list, cachedAt: cached.cachedAt, fromRemote: false, version: null };
+      return { people: list, cachedAt: cached.cachedAt, fromRemote: false, version: null, error };
     }
-    return undefined;
+    return error ? { people: [], cachedAt: null, fromRemote: false, version: null, error } : undefined;
   }
 }
 

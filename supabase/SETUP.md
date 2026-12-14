@@ -127,6 +127,7 @@ Para otras cuentas por usuario: mismo procedimiento con `<usuario>@usuarios.rica
 - Borrado masivo (vaciar la tabla, más de 5 filas, o 2+ filas y más del 20 %) exige confirmación con el número exacto. Lo bloquea también el trigger por sentencia `people_mass_delete_guard` para **cualquier** ruta (incluido el SQL Editor). Para un mantenimiento legítimo: `select set_config('cuadrilla.mass_delete_ok', '<n exacto>', true);` en la misma transacción.
 - `title` es `not null default ''`.
 - `supabase/manual/` contiene scripts **manuales** de un solo uso (p. ej. la restauración del incidente). No se ejecutan al aplicar el esquema.
+- Carga admin (2026-12-14): `manual/VERIFICAR-carga-admin-2026-12-14.sql` es solo lectura (diagnóstico de `get_people_admin`, grants, RLS y simulación de la sesión de Ricardo con ROLLBACK). `manual/APLICAR-get_people_admin-2026-12-14.sql` solo si VERIFICAR lo indica (recrea la función idéntica a schema.sql §9d + `notify pgrst`).
 
 ## MCP remoto de Ricardo (`/api/mcp`)
 

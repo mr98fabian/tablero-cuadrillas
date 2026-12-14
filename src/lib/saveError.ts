@@ -82,6 +82,44 @@ export function formatSaveError(err: unknown): string {
   return `${head}: ${body}${tail ? `. ${tail}` : ''}`;
 }
 
+/**
+ * ¿El error es de RED (no hubo respuesta del servidor)? Solo eso es «Sin conexión».
+ * Si el servidor respondió con un código (PostgREST PGRST*, Postgres 42501, P0001…) NO es falta
+ * de conexión: es un error real que se muestra con su código. Antes todo se trataba como offline
+ * y el admin veía «Sin conexión — datos de las --:--» con 0 personas aunque la red funcionara.
+ */
+export function isNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (err instanceof SyncError) return false;
+  if (err instanceof TypeError) return true; // fetch() rechazado: sin red / CORS / DNS
+  const o = err && typeof err === 'object' ? (err as Record<string, unknown>) : null;
+  if (o && str(o.code)) return false;
+  const msg = (o ? str(o.message) : typeof err === 'string' ? err : null) ?? '';
+  return /failed to fetch|networkerror|network request failed|load failed|fetch failed|err_network|err_internet|timed? ?out|aborted/i.test(msg);
+}
+
+const LOAD_FRIENDLY: Record<string, string> = {
+  PGRST202: 'el servidor no expone get_people_admin (aplicar supabase/schema.sql y recargar el esquema de la API)',
+  PGRST203: 'get_people_admin está duplicada en el servidor (sobrecarga ambigua)',
+  PGRST301: 'la sesión expiró o no es válida; vuelve a entrar',
+  PGRST303: 'la sesión expiró; vuelve a entrar',
+  '42501': 'sin acceso: la sesión no tiene un rol admin/owner activo en el servidor',
+  '42883': 'falta una función en el servidor (aplicar supabase/schema.sql)',
+  SIN_VERSION: 'no se pudo leer data_version (¿perfil inactivo?)',
+  VERSION_INESTABLE: 'el tablero cambiaba mientras se leía; reintenta',
+  RESPUESTA_INVALIDA: 'respuesta inesperada del servidor',
+};
+
+/** Texto del banner de error de CARGA: «No se pudo cargar del servidor (código X): explicación — mensaje». */
+export function formatLoadError(err: unknown): string {
+  const i = toSaveErrorInfo(err);
+  const friendly = i.code ? LOAD_FRIENDLY[i.code] : undefined;
+  const head = `No se pudo cargar del servidor${i.code ? ` (código ${i.code})` : ''}`;
+  const body = friendly && friendly !== i.message ? `${friendly} — ${i.message}` : i.message;
+  const tail = [i.details, i.hint].filter(Boolean).join(' ');
+  return `${head}: ${body}${tail ? `. ${tail}` : ''}`;
+}
+
 /** Log estructurado (sin filas ni secretos). */
 export function logSaveError(where: string, err: unknown): void {
   console.error(`[cuadrilla:${where}]`, toSaveErrorInfo(err));
