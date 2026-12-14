@@ -1,17 +1,18 @@
 import logo from '../assets/mmr-logo-blanco.png';
 import { useAuth } from '../lib/auth';
 import { pathTo } from '../lib/counts';
+import { canEditRole } from '../lib/permissions';
 import { BENCH, isCrew, type Layers } from '../lib/types';
 import { draftChanges, useStore, useT } from '../store';
 import { useIsMobile, useModel } from './hooks';
 import { Icon } from './Icon';
 import { SearchBox } from './SearchBox';
 
-/** ¿El usuario puede editar? (admin u owner, y con conexión). Reactivo. */
+/** ¿El usuario puede editar? Solo admin (Ricardo), y con conexión. Reactivo. */
 export function useCanEdit(): boolean {
   const role = useStore((s) => s.role);
   const online = useStore((s) => s.online);
-  return (role === 'admin' || role === 'owner') && online;
+  return canEditRole(role, online);
 }
 
 /** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. Oculto para viewer. */
@@ -114,7 +115,7 @@ export function UndoFab() {
 export function Header() {
   const t = useT();
   const mobile = useIsMobile();
-  const { profile, role, signOut } = useAuth();
+  const { profile, role, isPublic, signOut, exitPublic } = useAuth();
   const set = useStore((s) => s.set);
   return (
     <header className="header">
@@ -129,15 +130,22 @@ export function Header() {
       {!mobile && <SearchBox />}
       {!mobile && <Actions />}
       <div className="auth-bar">
+        {isPublic && <span className="auth-name">{t('observerLabel')}</span>}
         {profile && <span className="auth-name" title={t('connectedAs', { name: profile.nombre })}>{profile.nombre} <small>({role})</small></span>}
         {role === 'owner' && (
           <button className="btn small" onClick={() => set({ sheet: { type: 'users' } })}>
             <Icon name="users" size={18} />
           </button>
         )}
-        <button className="btn small" onClick={signOut} title={t('logout')}>
-          <Icon name="x" size={18} />
-        </button>
+        {isPublic ? (
+          <button className="btn small" onClick={exitPublic} title={t('observerExit')}>
+            <Icon name="x" size={18} /> {t('observerExit')}
+          </button>
+        ) : (
+          <button className="btn small" onClick={signOut} title={t('logout')}>
+            <Icon name="x" size={18} />
+          </button>
+        )}
       </div>
     </header>
   );

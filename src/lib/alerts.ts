@@ -34,15 +34,16 @@ export function certStatus(c: Cert, now = Date.now()): { level: Level; days: num
 export const hasValid = (p: Person, test: (type: string) => boolean, now = Date.now()) =>
   p.certs.some((c) => test(c.type) && (!c.expires || daysUntil(c.expires, now) >= 0));
 
-const isBadge = (s: string) => /badge|gafete/i.test(s);
+export const isBadge = (s: string) => /badge|gafete/i.test(s);
 const isOsha = (s: string) => /osha/i.test(s);
 const isCpr = (s: string) => /cpr|rcp/i.test(s);
 
 /** Lo mínimo para trabajar en el sitio: badge y OSHA vigentes. */
-export function missingRequired(p: Person, now = Date.now()): string[] {
+export function missingRequired(p: Person, now = Date.now(), checkBadge = true): string[] {
   if (p.vacant || p.role === 'jefatura' || p.role === 'super' || p.role === 'gf') return [];
   const out: string[] = [];
-  if (!hasValid(p, isBadge, now)) out.push('Badge de sitio');
+  // Sin acceso a badges (observador/viewer) no se puede afirmar que falte: no se alerta.
+  if (checkBadge && !hasValid(p, isBadge, now)) out.push('Badge de sitio');
   if (!hasValid(p, isOsha, now)) out.push('OSHA 10/30');
   return out;
 }
@@ -51,7 +52,7 @@ export function spanLevel(n: number): Level {
   return n >= SPAN.crit ? 'crit' : n >= SPAN.warn ? 'warn' : 'ok';
 }
 
-export function computeAlerts(t: Tree, now = Date.now()): Alert[] {
+export function computeAlerts(t: Tree, now = Date.now(), checkBadge = true): Alert[] {
   const out: Alert[] = [];
   for (const p of t.byId.values()) {
     if (p.role === 'foreman') {
@@ -75,7 +76,7 @@ export function computeAlerts(t: Tree, now = Date.now()): Alert[] {
       else if (s.level !== 'ok')
         out.push({ key: `soon:${p.id}:${c.type}`, personId: p.id, level: s.level, kind: 'certSoon', cert: c.type, days: s.days ?? 0 });
     }
-    for (const m of missingRequired(p, now))
+    for (const m of missingRequired(p, now, checkBadge))
       out.push({ key: `req:${p.id}:${m}`, personId: p.id, level: 'warn', kind: 'missingReq', cert: m });
   }
   return out;

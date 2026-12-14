@@ -1,7 +1,7 @@
 /**
  * Caché offline: guarda la última copia de people en IndexedDB.
  * Se lee cuando no hay conexión a Supabase.
- * Separa editor (owner/admin, datos completos) y viewer (safe).
+ * Separa editor (owner/admin, datos completos), viewer (safe) y public (observador sin cuenta).
  */
 import type { Person } from './types';
 
@@ -46,7 +46,7 @@ async function delVal(key: string): Promise<void> {
   });
 }
 
-export type CacheClass = 'editor' | 'viewer';
+export type CacheClass = 'editor' | 'viewer' | 'public';
 
 export async function cachePeople(people: Person[], clase: CacheClass): Promise<void> {
   try {
@@ -65,7 +65,14 @@ export async function getCachedPeople(clase: CacheClass): Promise<{ people: Pers
   return null;
 }
 
-/** Limpia ambas clases de caché + el IDB 'people' legacy. */
+/** Limpia solo la caché del observador público (salir del modo observador). */
+export async function clearPublicCache(): Promise<void> {
+  try {
+    await Promise.all([delVal('people:public'), delVal('cached_at:public')]);
+  } catch { /* sin IDB disponible */ }
+}
+
+/** Limpia todas las clases de caché + el IDB 'people' legacy. */
 export async function clearAllCache(): Promise<void> {
   try {
     await Promise.all([
@@ -73,6 +80,8 @@ export async function clearAllCache(): Promise<void> {
       delVal('cached_at:editor'),
       delVal('people:viewer'),
       delVal('cached_at:viewer'),
+      delVal('people:public'),
+      delVal('cached_at:public'),
       delVal('people'),       // legacy key
       delVal('cached_at'),    // legacy key
     ]);

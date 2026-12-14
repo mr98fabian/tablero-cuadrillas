@@ -2,8 +2,10 @@
  * Capa repositorio. Usa Supabase como fuente de verdad cuando está disponible;
  * IndexedDB como caché offline y para settings/draft (datos locales).
  */
-import { supabase, type AppRole } from './supabase';
-import { cachePeople, getCachedPeople, clearAllCache, type CacheClass } from './offlineCache';
+import { supabase, type DataRole } from './supabase';
+import { cachePeople, getCachedPeople } from './offlineCache';
+import { isBadge } from './alerts';
+import { canEditRole, isSafeRole, roleToCacheClass } from './permissions';
 import type { Person } from './types';
 
 // ─── IndexedDB (settings + draft + fallback) ─────────────────────────────────
@@ -91,8 +93,22 @@ function personToRow(p: Person): PeopleRow {
   };
 }
 
-function roleToCacheClass(role: AppRole | null | undefined): CacheClass {
-  return role === 'viewer' ? 'viewer' : 'editor';
+/**
+ * Mapeo para datos «seguros» (viewer / observador público). Defensa en el cliente aunque el
+ * servidor fallara: fuerza phone = null y quita cualquier cert de tipo badge/gafete.
+ */
+export function safeRowToPerson(r: PeopleRow): Person {
+  const p = rowToPerson({ ...r, phone: null, certs: (r.certs ?? []).filter((c) => !isBadge(c?.type ?? '')) });
+  delete p.phone;
+  return p;
+}
+
+/** Re-sanea personas ya mapeadas (p. ej. leídas de caché) antes de mostrarlas a viewer/observador. */
+export function sanitizeSafePeople(list: Person[]): Person[] {
+  return list.map((p) => {
+    const { phone: _phone, ...rest } = p;
+    return { ...rest, certs: (p.certs ?? []).filter((c) => !isBadge(c?.type ?? '')) };
+  });
 }
 
 // ─── Online state (reactivo) ─────────────────────────────────────────────────
@@ -116,7 +132,7 @@ export function initOnlineListeners(onChange: (online: boolean) => void): () => 
 
 export interface LoadResult { people: Person[]; cachedAt: string | null; }
 
-export async function loadPeople(role?: AppRole | null): Promise<LoadResult | undefined> {
+export async function loadPeople(role?: DataRole | null): Promise<LoadResult | undefined> {
   if (!supabase) {
     // Sin Supabase: modo legacy IndexedDB
     const people = await idbGet<Person[]>('people');
@@ -131,12 +147,16 @@ export async function loadPeople(role?: AppRole | null): Promise<LoadResult | un
   try {
     let people: Person[];
 
-    if (role === 'viewer') {
-      // Viewer usa la función segura (sin teléfonos ni badges)
+    if (role === 'public') {
+      // Observador sin cuenta: SOLO la RPC pública (lista explícita de columnas, sin teléfonos ni badges)
+      const { data, error } = await supabase.rpc('get_people_public');
+      if (error) throw error;
+      people = (data as PeopleRow[]).map(safeRowToPerson);
+    } else if (role === 'viewer') {
+      // Viewer con cuenta usa la función segura (sin teléfonos ni badges)
       const { data, error } = await supabase.rpc('get_people_safe');
       if (error) throw error;
-      // get_people_safe devuelve jsonb — to_jsonb(p) produce snake_case
-      people = (data as PeopleRow[]).map(rowToPerson);
+      people = (data as PeopleRow[]).map(safeRowToPerson);
     } else {
       // Admin/owner: lectura directa de la tabla
       const { data, error } = await supabase.from('people').select('*');
@@ -156,7 +176,8 @@ export async function loadPeople(role?: AppRole | null): Promise<LoadResult | un
     const cached = await getCachedPeople(clase);
     if (cached) {
       cachedAt = cached.cachedAt;
-      return { people: cached.people, cachedAt: cached.cachedAt };
+      const list = isSafeRole(role) ? sanitizeSafePeople(cached.people) : cached.people;
+      return { people: list, cachedAt: cached.cachedAt };
     }
     return undefined;
   }
@@ -170,8 +191,9 @@ export function setLastSynced(people: Person[]) {
   lastSynced = people;
 }
 
-export async function savePeople(current: Person[]): Promise<void> {
-  if (!supabase || !isOnline) {
+export async function savePeople(current: Person[], role?: DataRole | null): Promise<void> {
+  // Solo el admin escribe; cualquier otro rol (owner, viewer, public) nunca llega a la red
+  if (!supabase || !isOnline || !canEditRole(role, true)) {
     // Offline: NO escribimos a IDB 'people' (loadPeople con Supabase nunca lo lee)
     return;
   }
@@ -214,16 +236,30 @@ export async function savePeople(current: Person[]): Promise<void> {
 
 type RealtimeCallback = () => void;
 
+/** Intervalo de refresco del observador público (sin realtime: no expone filas de people). */
+export const PUBLIC_REFRESH_MS = 60_000;
+
 /**
- * Suscribe a cambios en la tabla people (admin/owner) o data_version (viewer).
- * Llama `onRefresh` cuando hay cambios para que el store recargue.
+ * Suscribe a cambios para recargar datos.
+ * - public: SIN realtime. Refresco por RPC cada PUBLIC_REFRESH_MS y al volver a la pestaña.
+ * - viewer: escucha data_version (solo un número, requiere sesión con rol activo).
+ * - admin/owner: escucha cambios directos en people.
  * Devuelve función de desuscripción.
  */
-export function subscribeRealtime(role: AppRole | null, onRefresh: RealtimeCallback): () => void {
+export function subscribeRealtime(role: DataRole | null, onRefresh: RealtimeCallback): () => void {
   if (!supabase || !role) return () => {};
 
+  if (role === 'public') {
+    const tick = () => { if (document.visibilityState === 'visible') onRefresh(); };
+    const timer = setInterval(tick, PUBLIC_REFRESH_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }
+
   if (role === 'viewer') {
-    // Viewer: escucha cambios en data_version
     const channel = supabase
       .channel('data-version')
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'data_version' }, () => {
@@ -234,7 +270,6 @@ export function subscribeRealtime(role: AppRole | null, onRefresh: RealtimeCallb
     return () => { supabase!.removeChannel(channel); };
   }
 
-  // Admin/owner: escucha cambios directos en people
   const channel = supabase
     .channel('people-changes')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, () => {
@@ -247,7 +282,7 @@ export function subscribeRealtime(role: AppRole | null, onRefresh: RealtimeCallb
 
 // ─── Cache cleanup ───────────────────────────────────────────────────────────
 
-export { clearAllCache } from './offlineCache';
+export { clearAllCache, clearPublicCache } from './offlineCache';
 
 // ─── Draft & Settings (siempre IndexedDB, son locales) ──────────────────────
 

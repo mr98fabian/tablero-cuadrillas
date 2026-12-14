@@ -1,62 +1,33 @@
 /**
- * Tests para los guards del store: viewer/offline no pueden mutar, editor sí.
- *
- * No podemos importar el store directamente porque depende de zustand + import.meta.env
- * (Supabase client). En su lugar testeamos la función canMutate extraída y la lógica
- * de guardEdit.
+ * Permisos puros (src/lib/permissions.ts), usados por el store y la UI:
+ * solo el rol admin activo edita (y online); owner/viewer/public no.
  */
 import { describe, it, expect } from 'vitest';
+import { canEditRole, roleToCacheClass, isSafeRole } from '../src/lib/permissions';
 
-// Extraemos la lógica de canMutate del store (es una función pura)
-type AppRole = 'owner' | 'admin' | 'viewer';
-function canMutate(role: AppRole | null, online: boolean): boolean {
-  return (role === 'admin' || role === 'owner') && online;
-}
-
-describe('canMutate guard', () => {
-  it('admin online → true', () => {
-    expect(canMutate('admin', true)).toBe(true);
-  });
-
-  it('owner online → true', () => {
-    expect(canMutate('owner', true)).toBe(true);
-  });
-
-  it('viewer online → false', () => {
-    expect(canMutate('viewer', true)).toBe(false);
-  });
-
-  it('admin offline → false', () => {
-    expect(canMutate('admin', false)).toBe(false);
-  });
-
-  it('owner offline → false', () => {
-    expect(canMutate('owner', false)).toBe(false);
-  });
-
-  it('null role → false', () => {
-    expect(canMutate(null, true)).toBe(false);
+describe('canEditRole (solo admin, online)', () => {
+  it('admin online → true', () => expect(canEditRole('admin', true)).toBe(true));
+  it('owner online → false (cuentas/recuperación, no edita)', () => expect(canEditRole('owner', true)).toBe(false));
+  it('viewer online → false', () => expect(canEditRole('viewer', true)).toBe(false));
+  it('public online → false', () => expect(canEditRole('public', true)).toBe(false));
+  it('admin offline → false', () => expect(canEditRole('admin', false)).toBe(false));
+  it('null/undefined → false', () => {
+    expect(canEditRole(null, true)).toBe(false);
+    expect(canEditRole(undefined, true)).toBe(false);
   });
 });
 
 describe('roleToCacheClass', () => {
-  function roleToCacheClass(role: AppRole | null | undefined): 'editor' | 'viewer' {
-    return role === 'viewer' ? 'viewer' : 'editor';
-  }
-
-  it('viewer → viewer cache class', () => {
-    expect(roleToCacheClass('viewer')).toBe('viewer');
-  });
-
-  it('admin → editor cache class', () => {
+  it('public → public (jamás comparte caché con editor)', () => expect(roleToCacheClass('public')).toBe('public'));
+  it('viewer → viewer', () => expect(roleToCacheClass('viewer')).toBe('viewer'));
+  it('admin/owner → editor', () => {
     expect(roleToCacheClass('admin')).toBe('editor');
-  });
-
-  it('owner → editor cache class', () => {
     expect(roleToCacheClass('owner')).toBe('editor');
   });
-
-  it('null → editor cache class', () => {
-    expect(roleToCacheClass(null)).toBe('editor');
+  it('public y viewer son roles seguros; admin/owner no', () => {
+    expect(isSafeRole('public')).toBe(true);
+    expect(isSafeRole('viewer')).toBe(true);
+    expect(isSafeRole('admin')).toBe(false);
+    expect(isSafeRole('owner')).toBe(false);
   });
 });

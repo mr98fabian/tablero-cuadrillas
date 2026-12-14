@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { supabase, type AppRole, type Profile } from './supabase';
-import { clearAllCache } from './offlineCache';
+import { supabase, type DataRole, type Profile } from './supabase';
+import { clearAllCache, clearPublicCache } from './offlineCache';
 import type { Session, User } from '@supabase/supabase-js';
 
 interface AuthState {
@@ -8,7 +8,12 @@ interface AuthState {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
-  role: AppRole | null;
+  /** Rol efectivo: el del perfil activo, o 'public' si es observador sin cuenta. */
+  role: DataRole | null;
+  /** Observador sin cuenta (solo lectura, datos sin teléfonos ni badges). */
+  isPublic: boolean;
+  enterPublic: () => void;
+  exitPublic: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<string | null>;
   signOut: () => Promise<void>;
 }
@@ -19,6 +24,9 @@ const Ctx = createContext<AuthState>({
   user: null,
   profile: null,
   role: null,
+  isPublic: false,
+  enterPublic: () => {},
+  exitPublic: async () => {},
   signIn: async () => null,
   signOut: async () => {},
 });
@@ -29,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [publicMode, setPublicMode] = useState(false);
 
   // Fetch profile for a user
   const fetchProfile = async (userId: string) => {
@@ -84,11 +93,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null;
   };
 
+  const enterPublic = () => setPublicMode(true);
+
+  const exitPublic = async () => {
+    setPublicMode(false);
+    await clearPublicCache();
+  };
+
   const signOut = async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
     setSession(null);
     setProfile(null);
+    setPublicMode(false);
     // Limpiar caché de people (ambas clases) + IDB legacy
     await clearAllCache();
   };
@@ -98,7 +115,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session,
     user: session?.user ?? null,
     profile,
-    role: profile?.rol ?? null,
+    // Con sesión manda el perfil; el modo observador solo aplica sin sesión
+    role: session ? (profile?.rol ?? null) : publicMode ? 'public' : null,
+    isPublic: !session && publicMode,
+    enterPublic,
+    exitPublic,
     signIn,
     signOut,
   };

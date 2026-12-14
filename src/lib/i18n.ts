@@ -91,16 +91,15 @@ const es = {
   userDeactivate: 'Desactivar', userActivate: 'Activar',
   auditTitle: 'Registro de cambios', auditEmpty: 'Sin cambios registrados todavía.',
   backupExport: 'Exportar respaldo', connectedAs: 'Conectado como {name}',
-  // Signup
-  signupAction: 'Crear cuenta', switchToSignup: '¿No tienes cuenta? Crear una', switchToLogin: 'Ya tengo cuenta — Iniciar sesión',
-  signupSuccess: 'Revisa tu correo para confirmar. Tu cuenta quedará pendiente de aprobación del owner.',
-  signupAlreadyExists: 'Ya existe una cuenta con ese correo.',
-  signupNamePh: 'Tu nombre completo',
+  // Acceso sin registro público
+  loginNoSignup: 'Las cuentas las crea solo el responsable. Si necesitas una, pídela.',
+  observerEnter: 'Entrar como observador', observerHint: 'Solo lectura, sin cuenta. No muestra teléfonos ni badges.',
+  observerLabel: 'Observador', observerExit: 'Volver al inicio de sesión',
   // Pending approval
   pendingTitle: 'Acceso pendiente de aprobación',
   pendingBody: 'El owner debe activar tu cuenta antes de que puedas ver el organigrama.',
   // User panel (owner)
-  userGuide: 'La persona crea su cuenta en «Crear cuenta» y aquí la activas con el rol que necesite.',
+  userGuide: 'Las cuentas se crean solo por invitación desde Supabase Auth. Aquí activas o corriges el rol (recuperación). Solo el rol Admin edita el organigrama.',
   userPending: 'Pendientes de activación', userActive: 'Usuarios activos',
   activateAsViewer: 'Activar como Viewer', activateAsAdmin: 'Activar como Admin',
   // Save error
@@ -202,16 +201,15 @@ const en: Record<TKey, string> = {
   userDeactivate: 'Deactivate', userActivate: 'Activate',
   auditTitle: 'Change log', auditEmpty: 'No changes recorded yet.',
   backupExport: 'Export backup', connectedAs: 'Signed in as {name}',
-  // Signup
-  signupAction: 'Create account', switchToSignup: "Don't have an account? Create one", switchToLogin: 'Already have an account — Sign in',
-  signupSuccess: 'Check your email to confirm. Your account will be pending owner approval.',
-  signupAlreadyExists: 'An account with that email already exists.',
-  signupNamePh: 'Your full name',
+  // Access without public sign-up
+  loginNoSignup: 'Accounts are created only by the administrator. If you need one, ask for it.',
+  observerEnter: 'Enter as observer', observerHint: 'Read-only, no account. Phone numbers and badges are not shown.',
+  observerLabel: 'Observer', observerExit: 'Back to sign in',
   // Pending approval
   pendingTitle: 'Access pending approval',
   pendingBody: 'The owner must activate your account before you can see the org chart.',
   // User panel (owner)
-  userGuide: 'The person creates their account via "Create account" and you activate them here with the role they need.',
+  userGuide: 'Accounts are created by invitation only, from Supabase Auth. Here you activate or fix roles (recovery). Only the Admin role edits the org chart.',
   userPending: 'Pending activation', userActive: 'Active users',
   activateAsViewer: 'Activate as Viewer', activateAsAdmin: 'Activate as Admin',
   // Save error
