@@ -8,7 +8,7 @@ import * as repo from './lib/repository';
 import { supabase } from './lib/supabase';
 import type { DataRole } from './lib/supabase';
 import { canEditRole } from './lib/permissions';
-import { MassDeleteError, formatSaveError, logSaveError } from './lib/saveError';
+import { MassDeleteError, formatLoadError, formatSaveError, logSaveError } from './lib/saveError';
 import { planSave } from './lib/syncPlan';
 import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
 
@@ -89,8 +89,15 @@ interface State extends Settings {
   online: boolean;
   /** Hora ISO del último cache exitoso (para banner offline). */
   cachedAt: string | null;
+  /**
+   * Error REAL de carga (el servidor respondió con código). null si cargó bien o si es solo
+   * falta de red (eso es `online: false`). Nunca se disfraza de «Sin conexión».
+   */
+  loadError: string | null;
 
   init: (role?: DataRole | null) => Promise<void>;
+  /** Reintenta la carga del servidor (banner de error / sin conexión). */
+  retryLoad: () => Promise<boolean>;
   t: (key: TKey, params?: Record<string, string | number>) => string;
   set: (patch: Partial<State>) => void;
   select: (id: string | null) => void;
@@ -156,6 +163,7 @@ export const useStore = create<State>((set, get) => {
     role: null,
     online: typeof navigator !== 'undefined' ? navigator.onLine : true,
     cachedAt: null,
+    loadError: null,
     lang: 'es',
     theme: 'dark',
     layers: { counts: true, alerts: false, building: false, certs: false },
@@ -183,6 +191,9 @@ export const useStore = create<State>((set, get) => {
       const stored: repo.StoredDraft | null | undefined = dr.status === 'fulfilled' ? dr.value : undefined;
       const settings: Partial<Settings> | undefined = sr.status === 'fulfilled' ? sr.value : undefined;
       if (lr.status === 'rejected') logSaveError('init', lr.reason);
+      const loadError = loadResult?.error
+        ? formatLoadError(loadResult.error)
+        : lr.status === 'rejected' ? formatLoadError(lr.reason) : null;
       // Baseline SOLO desde una carga remota exitosa con versión (admin/owner).
       const hydrated = repo.adoptLoad(loadResult);
       const version = repo.getBaseline()?.version ?? null;
@@ -227,6 +238,7 @@ export const useStore = create<State>((set, get) => {
         role: role ?? null,
         online: repo.isOnline,
         cachedAt: loadedCachedAt,
+        loadError,
         ...(draftStale ? { toast: { id: Date.now(), text: t('draftStale'), undo: false } } : {}),
       });
       // Borrador viejo: se descarta también del dispositivo (ya avisado).
@@ -249,6 +261,9 @@ export const useStore = create<State>((set, get) => {
         });
       }
     },
+
+    // Sin hidratar no hay cambios locales que proteger: se fuerza. Hidratado: respeta pendientes.
+    retryLoad: () => refreshFromServer(!get().hydrated),
 
     select: (id) => set({ selectedId: id, focusId: id }),
 
@@ -499,9 +514,17 @@ async function refreshFromServer(force = false): Promise<boolean> {
   if (!role) return false;
   if (!force && (repo.isSaving() || hasPendingChanges())) return false;
   const result = await repo.loadPeople(role);
-  if (!result) return false;
   const s = useStore.getState();
   if (s.role !== role) return false; // cambió la sesión mientras cargaba
+  if (!result) {
+    useStore.setState({ online: repo.isOnline });
+    return false;
+  }
+  if (result.error) {
+    // Error real del servidor: se informa; lo que hay en pantalla NO se reemplaza ni se borra.
+    useStore.setState({ online: repo.isOnline, loadError: formatLoadError(result.error) });
+    return false;
+  }
   if (!force && (repo.isSaving() || hasPendingChanges())) return false;
   const isEditor = canEditRole(role, true);
   if (isEditor) {
@@ -512,11 +535,11 @@ async function refreshFromServer(force = false): Promise<boolean> {
     }
     // Las fotos de deshacer son de otra versión: restaurarlas podría borrar lo que llegó del servidor.
     const changed = planSave({ version: 0, people: s.people }, result.people).kind !== 'noop';
-    useStore.setState({ people: result.people, cachedAt: result.cachedAt, hydrated: true, online: repo.isOnline, ...(changed ? { undoStack: [] } : {}) });
+    useStore.setState({ people: result.people, cachedAt: result.cachedAt, hydrated: true, online: repo.isOnline, loadError: null, ...(changed ? { undoStack: [] } : {}) });
     return true;
   }
   repo.adoptLoad(result);
-  useStore.setState({ people: result.people, cachedAt: result.cachedAt, hydrated: result.fromRemote, online: repo.isOnline });
+  useStore.setState({ people: result.people, cachedAt: result.cachedAt, hydrated: result.fromRemote, online: repo.isOnline, ...(result.fromRemote ? { loadError: null } : {}) });
   return true;
 }
 

@@ -22,13 +22,30 @@ import { supabase } from './lib/supabase';
 import { BENCH } from './lib/types';
 import { useStore } from './store';
 
-function OfflineBanner() {
+/**
+ * Estado de carga: error REAL del servidor (con código) o, solo si falta la red, «Sin conexión».
+ * Ambos con Reintentar. Antes cualquier error de carga se mostraba como «Sin conexión — --:--».
+ */
+function LoadBanner() {
   const online = useStore((s) => s.online);
   const cachedAt = useStore((s) => s.cachedAt);
+  const loadError = useStore((s) => s.loadError);
+  const hydrated = useStore((s) => s.hydrated);
+  const role = useStore((s) => s.role);
   const t = useStore.getState().t;
-  if (online) return null;
+  if (online && !loadError) return null;
+  const retry = <button className="btn" style={{ marginLeft: '.5rem' }} onClick={() => void useStore.getState().retryLoad()}>{t('retryLoad')}</button>;
+  if (loadError) {
+    return (
+      <div className="offline-banner" role="alert">
+        {loadError}
+        {canEditRole(role, true) && !hydrated ? ` ${t('loadErrorReadOnly')}` : ''}
+        {retry}
+      </div>
+    );
+  }
   const time = cachedAt ? new Date(cachedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : '--:--';
-  return <div className="offline-banner" role="status">{t('offlineBanner', { time })}</div>;
+  return <div className="offline-banner" role="status">{t('offlineBanner', { time })}{retry}</div>;
 }
 
 /** Pantalla para usuarios autenticados cuyo perfil está inactivo o no existe. */
@@ -94,7 +111,7 @@ function AppShell() {
   return (
     <div className="app">
       <Header />
-      <OfflineBanner />
+      <LoadBanner />
       <DraftBanner />
       <Toolbar />
       {mobile && !empty && <Onboarding compact />}
