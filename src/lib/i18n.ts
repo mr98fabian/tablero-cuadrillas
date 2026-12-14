@@ -81,7 +81,7 @@ const es = {
   emptyTitle: 'Aún no hay nadie en el tablero', emptyBody: 'Aquí aparecerá tu organigrama: quién está con quién y en qué edificio. Empieza con una persona o carga tu lista completa.',
   addedOne: 'Se agregó a {name}', addedMany: 'Se agregaron {n} personas', updated: 'Cambios guardados: {name}', deleted: 'Se borró a {name}', undone: 'Listo, deshecho',
   // Auth & roles
-  loginEmail: 'Correo electrónico', loginPassword: 'Contraseña', loginAction: 'Iniciar sesión', loginLoading: 'Entrando…',
+  loginPassword: 'Contraseña', loginAction: 'Iniciar sesión', loginLoading: 'Entrando…',
   logout: 'Cerrar sesión', logoutConfirm: '¿Cerrar sesión?',
   noPermission: 'No tienes permiso para esta acción.',
   offlineBanner: 'Sin conexión — datos de las {time}', offlineNoEdit: 'Editar requiere conexión a internet.',
@@ -93,6 +93,10 @@ const es = {
   backupExport: 'Exportar respaldo', connectedAs: 'Conectado como {name}',
   // Acceso sin registro público
   loginNoSignup: 'Las cuentas las crea solo el responsable. Si necesitas una, pídela.',
+  loginId: 'Usuario o correo', loginIdFormat: 'Escribe tu usuario (3 a 32 letras sin acentos, números, punto, guion o guion bajo) o tu correo completo.',
+  loginInvalid: 'Usuario, correo o contraseña incorrectos.', loginRateLimit: 'Demasiados intentos. Espera unos minutos y vuelve a intentar.',
+  loginFailed: 'No se pudo iniciar sesión. Revisa tu conexión e inténtalo de nuevo.',
+  loginForgot: '¿Olvidaste tu contraseña? Pídele al responsable que te la cambie.',
   observerEnter: 'Entrar como observador', observerHint: 'Solo lectura, sin cuenta. No muestra teléfonos ni badges.',
   observerLabel: 'Observador', observerExit: 'Volver al inicio de sesión',
   // Pending approval
@@ -191,7 +195,7 @@ const en: Record<TKey, string> = {
   emptyTitle: 'No one on the board yet', emptyBody: 'Your org chart will show up here: who is with whom and in which building. Start with one person or load your full list.',
   addedOne: '{name} was added', addedMany: '{n} people were added', updated: 'Changes saved: {name}', deleted: '{name} was deleted', undone: 'Done, undone',
   // Auth & roles
-  loginEmail: 'Email', loginPassword: 'Password', loginAction: 'Sign in', loginLoading: 'Signing in…',
+  loginPassword: 'Password', loginAction: 'Sign in', loginLoading: 'Signing in…',
   logout: 'Sign out', logoutConfirm: 'Sign out?',
   noPermission: 'You do not have permission for this action.',
   offlineBanner: 'Offline — data from {time}', offlineNoEdit: 'Editing requires an internet connection.',
@@ -203,6 +207,10 @@ const en: Record<TKey, string> = {
   backupExport: 'Export backup', connectedAs: 'Signed in as {name}',
   // Access without public sign-up
   loginNoSignup: 'Accounts are created only by the administrator. If you need one, ask for it.',
+  loginId: 'Username or email', loginIdFormat: 'Enter your username (3 to 32 unaccented letters, numbers, dot, hyphen or underscore) or your full email.',
+  loginInvalid: 'Wrong username, email or password.', loginRateLimit: 'Too many attempts. Wait a few minutes and try again.',
+  loginFailed: 'Could not sign in. Check your connection and try again.',
+  loginForgot: 'Forgot your password? Ask the administrator to change it.',
   observerEnter: 'Enter as observer', observerHint: 'Read-only, no account. Phone numbers and badges are not shown.',
   observerLabel: 'Observer', observerExit: 'Back to sign in',
   // Pending approval

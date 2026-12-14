@@ -54,6 +54,59 @@ Nadie se registra solo. Fabian solo da la **orden** (correo + rol). Mijo, con la
 
 Sin `service_role` en el cliente ni en el repo: la invitación se hace solo desde el dashboard.
 
+## Login por usuario (sin correo visible)
+
+La pantalla de acceso pide **«Usuario o correo»**:
+
+- Si lo escrito lleva `@`, es un **correo** y se usa tal cual (el owner sigue entrando con su correo).
+- Si no, es un **usuario**: se recorta y pasa a minúsculas, debe cumplir `^[a-z0-9](?:[a-z0-9]|[._-](?=[a-z0-9])){2,31}$` (3–32 caracteres ASCII; letras, números y `.` `_` `-` como separadores, nunca al final ni dos seguidos) y se convierte en un **correo interno** `<usuario>@usuarios.ricardocuadrilla.com`. La constante vive solo en `src/lib/loginId.ts` (`USERNAME_EMAIL_DOMAIN`).
+- `usuarios.ricardocuadrilla.com` es un subdominio nuestro **sin MX**: ese correo no recibe nada. **No** hay que crear registros DNS para él.
+- No hay tabla de mapeo ni backend nuevo; la app nunca consulta si un usuario existe. Cualquier fallo de acceso (usuario/correo inexistente, contraseña mala, cuenta sin confirmar) muestra el mismo mensaje genérico; el correo interno no aparece en la UI ni en errores. Registro público sigue apagado y el cliente no llama `signUp`.
+- **No hay «olvidé mi contraseña» por correo para cuentas de usuario** (el correo interno no recibe nada). La pantalla solo dice «pídele al responsable que te la cambie»: el admin la cambia en el dashboard (ver abajo).
+
+### Alta de Ricardo (`ricardopinto`) — la hace Fabian en el dashboard
+
+La contraseña la escribe **Fabian directamente en el dashboard**. Nunca por chat, correo, repo, tickets ni capturas.
+
+1. Supabase → proyecto **cuadrillaos** → **Authentication → Users → Add user → Create new user**.
+   - Email: `ricardopinto@usuarios.ricardocuadrilla.com`
+   - Password: la que elija Fabian (escrita ahí mismo).
+   - **Auto Confirm User: activado** (el correo interno no puede confirmar nada).
+2. El trigger `handle_new_user` crea su `profile` **inactivo** con rol `viewer` y nombre `ricardopinto`.
+3. SQL Editor → activar como **admin** (único editor) y ponerle nombre visible:
+   ```sql
+   UPDATE profiles
+   SET rol = 'admin', activo = true, nombre = 'Ricardo Pinto'
+   WHERE user_id = (
+     SELECT id FROM auth.users WHERE email = 'ricardopinto@usuarios.ricardocuadrilla.com'
+   );
+   ```
+   Si el trigger no hubiera corrido (perfil inexistente), crearlo:
+   ```sql
+   INSERT INTO profiles (user_id, nombre, rol, activo)
+   SELECT id, 'Ricardo Pinto', 'admin', true FROM auth.users
+   WHERE email = 'ricardopinto@usuarios.ricardocuadrilla.com'
+   ON CONFLICT (user_id) DO UPDATE SET rol = 'admin', activo = true;
+   ```
+4. **Verificación**
+   ```sql
+   SELECT u.email, u.email_confirmed_at IS NOT NULL AS confirmado, p.nombre, p.rol, p.activo
+   FROM auth.users u JOIN profiles p ON p.user_id = u.id
+   WHERE u.email = 'ricardopinto@usuarios.ricardocuadrilla.com';
+   -- Esperado: confirmado = true, rol = admin, activo = true
+
+   SELECT count(*) FROM profiles WHERE rol = 'admin' AND activo;
+   -- Esperado: 1 (Ricardo sigue siendo el único editor)
+   ```
+   En la app: entrar con usuario `ricardopinto` + la contraseña → ve «Agregar persona» y el header dice «Ricardo Pinto (admin)». Con una contraseña mala debe salir «Usuario, correo o contraseña incorrectos.»
+5. **Cambiar contraseña** (también si Ricardo la olvida): Authentication → Users → fila de `ricardopinto@usuarios.ricardocuadrilla.com` → menú «…» → editar usuario / cambiar contraseña, y Fabian escribe la nueva ahí. *Send password recovery* **no sirve** (el correo interno no recibe nada). Para cerrar ya las sesiones abiertas, desactivar y reactivar el perfil (paso 6) o *Sign out user* si el panel lo ofrece.
+6. **Revocar acceso**:
+   - Rápido y reversible: `UPDATE profiles SET activo = false WHERE user_id = (SELECT id FROM auth.users WHERE email = 'ricardopinto@usuarios.ricardocuadrilla.com');` (deja de ver datos al instante; la app muestra «pendiente»). También se puede desde la app: owner → icono de usuarios → *Desactivar*.
+   - Definitivo: Authentication → Users → *Ban user* o *Delete user*.
+   - Si Ricardo tiene token MCP, revocarlo también (`scripts/mcp-token.mjs revoke --id <uuid>`).
+
+Para otras cuentas por usuario: mismo procedimiento con `<usuario>@usuarios.ricardocuadrilla.com` y el rol ordenado (normalmente `viewer`). `admin` solo Ricardo.
+
 ## Observador público (sin cuenta)
 
 - La app llama a la RPC `get_people_public()` (ejecutable por `anon`): lista explícita de columnas, `phone` siempre `null`, sin certificados «Badge de sitio». Las tablas están cerradas a `anon` (sin policies y con `revoke` de tabla).
