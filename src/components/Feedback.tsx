@@ -38,6 +38,7 @@ export function ToastHost() {
 export function ConfirmDialog() {
   const c = useStore((s) => s.confirm);
   const set = useStore((s) => s.set);
+  const cancel = useStore((s) => s.cancelConfirm);
   const t = useT();
   if (!c) return null;
   return (
@@ -50,7 +51,7 @@ export function ConfirmDialog() {
           <p className="lead">{c.body}</p>
         </div>
         <div className="sheet-foot">
-          <button className="btn big" data-autofocus onClick={() => set({ confirm: null })}>
+          <button className="btn big" data-autofocus onClick={cancel}>
             {t('cancel')}
           </button>
           <button

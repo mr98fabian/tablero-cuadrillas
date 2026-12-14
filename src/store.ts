@@ -8,6 +8,8 @@ import * as repo from './lib/repository';
 import { supabase } from './lib/supabase';
 import type { DataRole } from './lib/supabase';
 import { canEditRole } from './lib/permissions';
+import { MassDeleteError, formatSaveError, logSaveError } from './lib/saveError';
+import { planSave } from './lib/syncPlan';
 import { BENCH, ROOT, isCrew, uid, type Layers, type Person, type Role } from './lib/types';
 
 interface Snapshot {
@@ -39,6 +41,8 @@ export interface Confirm {
   body: string;
   ok: string;
   onOk: () => void;
+  /** Al cancelar (botón o Escape). */
+  onCancel?: () => void;
 }
 
 interface Settings {
@@ -71,6 +75,13 @@ interface State extends Settings {
   selectedId: string | null;
   centerOn: { id: string; n: number } | null;
   saveState: 'saved' | 'saving' | 'error';
+  /**
+   * true SOLO tras cargar del servidor con éxito (personas + versión). Sin esto no se edita
+   * ni se escribe nada: caché, borrador o estado vacío nunca autorizan cambios remotos.
+   */
+  hydrated: boolean;
+  /** Versión del servidor sobre la que se abrió el borrador (null = sin borrador). */
+  draftBase: number | null;
 
   /** Rol del usuario actual. */
   role: DataRole | null;
@@ -97,6 +108,7 @@ interface State extends Settings {
   applyDraft: () => void;
   discardDraft: () => void;
   undo: () => void;
+  cancelConfirm: () => void;
 }
 
 export const PHONE = '(max-width: 640px)';
@@ -107,8 +119,8 @@ export const useStore = create<State>((set, get) => {
   const active = () => get().draft ?? get().people;
   const t: State['t'] = (key, params) => tr(get().lang, key, params);
 
-  /** Guard: impide mutaciones si no es admin (único editor) online. */
-  const guardEdit = (): boolean => canEditRole(get().role, get().online);
+  /** Guard: impide mutaciones si no es admin (único editor) online con datos del servidor. */
+  const guardEdit = (): boolean => canEditRole(get().role, get().online) && get().hydrated;
 
   /** Toda acción reversible pasa por aquí: guarda foto, aplica y ofrece Deshacer. */
   const commit = (next: Person[], text: string, extra: Partial<State> = {}, warn?: string) => {
@@ -139,6 +151,8 @@ export const useStore = create<State>((set, get) => {
     selectedId: null,
     centerOn: null,
     saveState: 'saved',
+    hydrated: false,
+    draftBase: null,
     role: null,
     online: typeof navigator !== 'undefined' ? navigator.onLine : true,
     cachedAt: null,
@@ -159,24 +173,34 @@ export const useStore = create<State>((set, get) => {
     init: async (role?: DataRole | null) => {
       // Al cambiar de rol/sesión no puede quedar nada del anterior en memoria (p. ej. datos de editor
       // con teléfonos visibles para un observador): se vacía todo y se vuelve a cargar.
-      set({ ready: false, people: [], draft: null, undoStack: [], toast: null, sheet: null, confirm: null, selectedId: null, focusId: null, role: null });
-      let loadResult: repo.LoadResult | undefined;
-      let draft: Person[] | null | undefined;
-      let settings: Partial<Settings> | undefined;
-      try {
-        [loadResult, draft, settings] = await Promise.all([repo.loadPeople(role), repo.loadDraft(), repo.loadSettings<Partial<Settings>>()]);
-      } catch {
-        /* sin IndexedDB (modo privado): se trabaja en memoria */
+      // Sin baseline ni hidratación: ningún guardado pendiente puede escribir con este estado vacío.
+      cancelAutosave();
+      repo.setBaseline(null);
+      set({ ready: false, hydrated: false, people: [], draft: null, draftBase: null, undoStack: [], toast: null, sheet: null, confirm: null, selectedId: null, focusId: null, role: null });
+      // Cargas independientes: si IndexedDB falla (modo privado) no se pierde la carga remota.
+      const [lr, dr, sr] = await Promise.allSettled([repo.loadPeople(role), repo.loadDraft(), repo.loadSettings<Partial<Settings>>()]);
+      const loadResult: repo.LoadResult | undefined = lr.status === 'fulfilled' ? lr.value : undefined;
+      const stored: repo.StoredDraft | null | undefined = dr.status === 'fulfilled' ? dr.value : undefined;
+      const settings: Partial<Settings> | undefined = sr.status === 'fulfilled' ? sr.value : undefined;
+      if (lr.status === 'rejected') logSaveError('init', lr.reason);
+      // Baseline SOLO desde una carga remota exitosa con versión (admin/owner).
+      const hydrated = repo.adoptLoad(loadResult);
+      const version = repo.getBaseline()?.version ?? null;
+      // El borrador local es de editor (lleva teléfonos): solo el admin lo carga, y solo si se
+      // abrió sobre ESTA versión del servidor. Uno viejo aplicado borraría lo que no contiene.
+      let draft: Person[] | null = null;
+      let draftStale = false;
+      if (canEditRole(role, true) && hydrated && stored) {
+        if (stored.baseVersion != null && stored.baseVersion === version) draft = stored.people;
+        else draftStale = true;
       }
-      // El borrador local es de editor (lleva teléfonos): solo el admin lo carga.
-      if (!canEditRole(role, true)) draft = null;
       const people = loadResult?.people;
       const loadedCachedAt = loadResult?.cachedAt ?? null;
       const first = !people;
       // Sin Supabase y sin datos locales: datos de ejemplo.
       const useSample = !supabase && first;
       const list = ensureRoot(people ?? (useSample ? makeSampleData() : []));
-      repo.setLastSynced(list);
+      if (!supabase) repo.setBaseline(null);
       const tree = buildTree(list);
       const params = new URLSearchParams(location.search);
       const want = params.get('rama');
@@ -192,27 +216,28 @@ export const useStore = create<State>((set, get) => {
         ...settings,
         pinnedId: pinned,
         people: list,
-        draft: draft ?? null,
-        isSample: useSample ? true : (settings?.isSample ?? false),
+        draft,
+        draftBase: draft ? version : null,
+        // «Datos de ejemplo» es un flag local del dispositivo: con servidor solo vale si TODAS las
+        // personas son del ejemplo. Antes, un flag viejo ofrecía «Borrar ejemplo» sobre datos reales.
+        isSample: useSample ? true : Boolean(settings?.isSample) && looksLikeSample(list),
         scopeId,
         ready: true,
+        hydrated,
         role: role ?? null,
         online: repo.isOnline,
         cachedAt: loadedCachedAt,
+        ...(draftStale ? { toast: { id: Date.now(), text: t('draftStale'), undo: false } } : {}),
       });
+      // Borrador viejo: se descarta también del dispositivo (ya avisado).
+      if (draftStale) void repo.saveDraft(null, null).catch(() => undefined);
 
       // Desuscribir canal anterior antes de suscribir (evita duplicados al cambiar role)
       if (unsubRealtime) { unsubRealtime(); unsubRealtime = null; }
 
       // Realtime: suscribirse a cambios para recargar datos.
       if (supabase && role) {
-        unsubRealtime = repo.subscribeRealtime(role, async () => {
-          const result = await repo.loadPeople(role);
-          if (result) {
-            repo.setLastSynced(result.people);
-            useStore.setState({ people: result.people, cachedAt: result.cachedAt });
-          }
-        });
+        unsubRealtime = repo.subscribeRealtime(role, () => scheduleRefresh());
       }
 
       // Online listeners (una sola vez)
@@ -220,15 +245,7 @@ export const useStore = create<State>((set, get) => {
         unsubOnline = repo.initOnlineListeners((online) => {
           useStore.setState({ online });
           // Al volver online, recargar datos
-          if (online) {
-            const r = useStore.getState().role;
-            repo.loadPeople(r).then((result) => {
-              if (result) {
-                repo.setLastSynced(result.people);
-                useStore.setState({ people: result.people, cachedAt: result.cachedAt, saveState: 'saved' });
-              }
-            });
-          }
+          if (online) scheduleRefresh();
         });
       }
     },
@@ -363,17 +380,25 @@ export const useStore = create<State>((set, get) => {
 
     startDraft: () => {
       if (!guardEdit()) return;
-      set({ draft: get().people, toast: { id: Date.now(), text: t('draftStarted'), undo: false } });
+      const base = repo.getBaseline()?.version ?? null;
+      if (base == null) return;
+      set({ draft: get().people, draftBase: base, toast: { id: Date.now(), text: t('draftStarted'), undo: false } });
     },
 
     applyDraft: () => {
       if (!guardEdit()) return;
       const s = get();
       if (!s.draft) return;
+      // El servidor cambió desde que se abrió el borrador: aplicarlo borraría/pisaría lo nuevo.
+      if (s.draftBase == null || s.draftBase !== repo.getBaseline()?.version) {
+        set({ sheet: null, toast: { id: Date.now(), text: t('draftOutdated'), undo: false } });
+        return;
+      }
       set({
         undoStack: [...s.undoStack.slice(-49), { people: s.people, draft: s.draft, isSample: s.isSample }],
         people: s.draft,
         draft: null,
+        draftBase: null,
         sheet: null,
         toast: { id: Date.now(), text: t('draftApplied'), undo: true },
       });
@@ -385,6 +410,7 @@ export const useStore = create<State>((set, get) => {
       set({
         undoStack: [...s.undoStack.slice(-49), { people: s.people, draft: s.draft, isSample: s.isSample }],
         draft: null,
+        draftBase: null,
         sheet: null,
         toast: { id: Date.now(), text: t('draftDiscarded'), undo: true },
       });
@@ -403,8 +429,19 @@ export const useStore = create<State>((set, get) => {
         toast: { id: Date.now(), text: t('undone'), undo: false },
       });
     },
+
+    cancelConfirm: () => {
+      const c = get().confirm;
+      set({ confirm: null });
+      c?.onCancel?.();
+    },
   };
 });
+
+/** ¿Todas las personas son de los datos de ejemplo (ids p<n>, p-root, v<n>)? */
+export function looksLikeSample(list: Person[]): boolean {
+  return list.length > 0 && list.every((p) => /^(p\d+|p-root|v\d+)$/.test(p.id));
+}
 
 export const useActive = () => useStore((s) => s.draft ?? s.people);
 export const useT = () => {
@@ -424,8 +461,115 @@ export function draftChanges(people: Person[], draft: Person[]): number {
   return n + before.size;
 }
 
-// Guardado automático en el dispositivo.
+// ─── Guardado automático ─────────────────────────────────────────────────────
+// Settings y borrador: en el dispositivo. Personas: RPC transaccional save_people (repository).
+// Nunca marca «Guardado» si algo falló; el baseline solo avanza tras éxito completo.
+
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Hubo un fallo de guardado y aún no hubo un guardado real exitoso: el indicador sigue en error. */
+let lastSaveFailed = false;
+function cancelAutosave() {
+  clearTimeout(timer);
+  timer = undefined;
+  lastSaveFailed = false;
+}
+function settledState(): State['saveState'] {
+  return lastSaveFailed ? 'error' : hasPendingChanges() ? 'saving' : 'saved';
+}
+
+/** ¿Hay cambios locales sin confirmar por el servidor? */
+function hasPendingChanges(): boolean {
+  const s = useStore.getState();
+  if (!s.hydrated) return false;
+  return planSave(repo.getBaseline(), s.people).kind !== 'noop';
+}
+
+/**
+ * Recarga desde el servidor (realtime / volver online / tras error). Solo adopta datos REMOTOS
+ * (nunca caché) y nunca pisa cambios locales pendientes ni un guardado en curso: si el servidor
+ * cambió, el próximo guardado recibe conflicto de versión (40001) y entonces se recarga.
+ */
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleRefresh(force = false) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => void refreshFromServer(force), 300);
+}
+async function refreshFromServer(force = false): Promise<boolean> {
+  const role = useStore.getState().role;
+  if (!role) return false;
+  if (!force && (repo.isSaving() || hasPendingChanges())) return false;
+  const result = await repo.loadPeople(role);
+  if (!result) return false;
+  const s = useStore.getState();
+  if (s.role !== role) return false; // cambió la sesión mientras cargaba
+  if (!force && (repo.isSaving() || hasPendingChanges())) return false;
+  const isEditor = canEditRole(role, true);
+  if (isEditor) {
+    // Admin: solo datos remotos con versión. Una caché nunca reemplaza el tablero ni el baseline.
+    if (!repo.adoptLoad(result)) {
+      useStore.setState({ online: repo.isOnline, cachedAt: result.cachedAt });
+      return false;
+    }
+    // Las fotos de deshacer son de otra versión: restaurarlas podría borrar lo que llegó del servidor.
+    const changed = planSave({ version: 0, people: s.people }, result.people).kind !== 'noop';
+    useStore.setState({ people: result.people, cachedAt: result.cachedAt, hydrated: true, online: repo.isOnline, ...(changed ? { undoStack: [] } : {}) });
+    return true;
+  }
+  repo.adoptLoad(result);
+  useStore.setState({ people: result.people, cachedAt: result.cachedAt, hydrated: result.fromRemote, online: repo.isOnline });
+  return true;
+}
+
+async function persistPeople(confirmDeletes?: number): Promise<void> {
+  const x = useStore.getState();
+  // Sin hidratación remota el admin no puede editar: no hay nada legítimo que escribir.
+  if (x.role !== 'admin' || !x.hydrated) return;
+  const out = await repo.savePeople(x.people, x.role, { confirmDeletes });
+  if (out === 'saved') lastSaveFailed = false;
+}
+
+function onSaveError(err: unknown) {
+  if (err instanceof MassDeleteError) {
+    // Borrado masivo: el autosave NO lo ejecuta. Confirmación explícita con el número exacto.
+    const n = err.count;
+    const st = useStore.getState();
+    useStore.setState({
+      saveState: 'error',
+      confirm: {
+        title: st.t('massDeleteTitle', { n }),
+        body: st.t('massDeleteBody', { n, total: err.total }),
+        ok: st.t('massDeleteOk', { n }),
+        onOk: () => {
+          useStore.setState({ saveState: 'saving' });
+          persistPeople(n).then(
+            () => useStore.setState({ saveState: settledState() }),
+            (e) => onSaveError(e),
+          );
+        },
+        // Cancelar = no borrar nada: se restaura el tablero desde el servidor.
+        onCancel: () => {
+          void refreshFromServer(true).then((ok) =>
+            useStore.setState({
+              saveState: ok && !lastSaveFailed ? 'saved' : 'error',
+              toast: { id: Date.now(), text: useStore.getState().t(ok ? 'massDeleteCancelled' : 'massDeleteCancelledOffline'), undo: false },
+            }),
+          );
+        },
+      },
+    });
+    return;
+  }
+  logSaveError('save', err);
+  lastSaveFailed = true;
+  useStore.setState({
+    saveState: 'error',
+    toast: { id: Date.now(), text: formatSaveError(err), undo: false },
+  });
+  // Recargar del servidor para revertir el estado local divergente (solo si llega del servidor;
+  // si no, se conserva lo local, el baseline NO avanza y el estado sigue en error).
+  void refreshFromServer(true).catch(() => undefined);
+}
+
 useStore.subscribe((s, prev) => {
   if (!s.ready) return;
   const dataChanged = s.people !== prev.people || s.draft !== prev.draft;
@@ -433,37 +577,32 @@ useStore.subscribe((s, prev) => {
     s.lang !== prev.lang || s.theme !== prev.theme || s.layers !== prev.layers || s.pinnedId !== prev.pinnedId || s.recents !== prev.recents ||
     s.freq !== prev.freq || s.isSample !== prev.isSample || s.checklist !== prev.checklist || s.view !== prev.view || s.orient !== prev.orient || s.scopeId !== prev.scopeId || !prev.ready;
   if (!dataChanged && !settingsChanged) return;
-  if (dataChanged && s.saveState !== 'saving') useStore.setState({ saveState: 'saving' });
+  if (dataChanged && s.hydrated && s.saveState === 'saved') useStore.setState({ saveState: 'saving' });
   clearTimeout(timer);
   timer = setTimeout(async () => {
     const x = useStore.getState();
-    try {
-      await Promise.all([
-        repo.savePeople(x.people, x.role),
-        // El borrador es solo del editor: los demás roles no tocan el borrador guardado en el dispositivo
-        x.role === 'admin' ? repo.saveDraft(x.draft) : Promise.resolve(),
-        repo.saveSettings({
-          lang: x.lang, theme: x.theme, layers: x.layers, pinnedId: x.pinnedId, recents: x.recents, freq: x.freq,
-          isSample: x.isSample, checklist: x.checklist, view: x.view, orient: x.orient, branch: isMobile() ? x.scopeId : x.branch,
-        }),
-      ]);
-      useStore.setState({ saveState: 'saved' });
-    } catch (err) {
-      // Error al guardar en Supabase: no mentir "guardado"
-      useStore.setState({
-        saveState: 'error',
-        toast: { id: Date.now(), text: `No se pudo guardar: ${err instanceof Error ? err.message : 'error desconocido'}`, undo: false },
-      });
-      // Recargar datos del servidor para revertir estado local divergente
-      const role = useStore.getState().role;
-      try {
-        const result = await repo.loadPeople(role);
-        if (result) {
-          repo.setLastSynced(result.people);
-          useStore.setState({ people: result.people, cachedAt: result.cachedAt });
-        }
-      } catch { /* si falla recarga, ya mostramos el error */ }
+    if (!x.ready) return;
+    // Servidor y dispositivo por separado: un fallo de IndexedDB no tapa el resultado del servidor.
+    const [people, draft] = await Promise.allSettled([
+      persistPeople(),
+      // El borrador es solo del editor y solo con datos del servidor (si no, se borraría el guardado)
+      x.role === 'admin' && x.hydrated ? repo.saveDraft(x.draft, x.draftBase) : Promise.resolve(),
+      // Preferencias de vista: best effort.
+      repo.saveSettings({
+        lang: x.lang, theme: x.theme, layers: x.layers, pinnedId: x.pinnedId, recents: x.recents, freq: x.freq,
+        isSample: x.isSample, checklist: x.checklist, view: x.view, orient: x.orient, branch: isMobile() ? x.scopeId : x.branch,
+      }).catch((e) => logSaveError('settings', e)),
+    ]);
+    if (people.status === 'rejected') {
+      onSaveError(people.reason);
+      return;
     }
+    if (draft.status === 'rejected') {
+      logSaveError('draft', draft.reason);
+      if (x.draft) useStore.setState({ toast: { id: Date.now(), text: `${formatSaveError(draft.reason)} (borrador en este dispositivo)`, undo: false } });
+    }
+    // «Guardado» solo si el servidor confirmó todo lo pendiente y no quedó un fallo sin resolver.
+    useStore.setState({ saveState: settledState() });
   }, 200);
 });
 

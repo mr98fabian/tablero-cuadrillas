@@ -236,7 +236,8 @@ begin
 
     insert into people (id, name, nickname, role, title, parent_id, building, phone, certs,
                         circuits_assigned, circuits_done, vacant)
-    values (p_id, btrim(p_values ->> 'name'), p_values ->> 'nickname', v_role, p_values ->> 'title',
+    -- title es NOT NULL (default ''): nunca null aunque falte o venga null.
+    values (p_id, btrim(p_values ->> 'name'), p_values ->> 'nickname', v_role, coalesce(p_values ->> 'title', ''),
             p_values ->> 'parent_id', coalesce(p_values ->> 'building', ''), null, '[]'::jsonb,
             (p_values ->> 'circuits_assigned')::integer, (p_values ->> 'circuits_done')::integer,
             coalesce((p_values ->> 'vacant')::boolean, false))
@@ -273,7 +274,7 @@ begin
     update people set
       name              = case when p_values ? 'name'              then btrim(p_values ->> 'name')                 else name end,
       nickname          = case when p_values ? 'nickname'          then p_values ->> 'nickname'                    else nickname end,
-      title             = case when p_values ? 'title'             then p_values ->> 'title'                       else title end,
+      title             = case when p_values ? 'title'             then coalesce(p_values ->> 'title', '')         else title end,
       parent_id         = case when p_values ? 'parent_id'         then p_values ->> 'parent_id'                   else parent_id end,
       building          = case when p_values ? 'building'          then coalesce(p_values ->> 'building', '')      else building end,
       circuits_assigned = case when p_values ? 'circuits_assigned' then (p_values ->> 'circuits_assigned')::integer else circuits_assigned end,

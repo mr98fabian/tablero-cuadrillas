@@ -13,7 +13,9 @@ import { SearchBox } from './SearchBox';
 export function useCanEdit(): boolean {
   const role = useStore((s) => s.role);
   const online = useStore((s) => s.online);
-  return canEditRole(role, online);
+  // Sin datos confirmados por el servidor no se edita (caché/estado vacío nunca autorizan cambios).
+  const hydrated = useStore((s) => s.hydrated);
+  return canEditRole(role, online) && hydrated;
 }
 
 /** Estado de guardado: corto a la vista ("Guardado"), completo para lectores de pantalla. Oculto para viewer. */
@@ -23,11 +25,12 @@ export function SaveState() {
   const canEdit = useCanEdit();
   const state = useStore((s) => s.saveState);
   if (!canEdit) return null;
-  const full = state === 'saving' ? t('saving') : mobile ? t('savedPhone') : t('savedPc');
+  // Nunca «Guardado» si el último guardado falló.
+  const full = state === 'saving' ? t('saving') : state === 'error' ? t('saveError') : mobile ? t('savedPhone') : t('savedPc');
   return (
-    <span className="save-state" role="status" title={full}>
-      <Icon name={state === 'saved' ? 'ok' : 'clock'} size={18} />
-      <span aria-hidden="true">{state === 'saving' ? t('saving') : t('savedShort')}</span>
+    <span className={'save-state' + (state === 'error' ? ' warn' : '')} role="status" title={full}>
+      <Icon name={state === 'saved' ? 'ok' : state === 'error' ? 'warn' : 'clock'} size={18} />
+      <span aria-hidden="true">{state === 'saving' ? t('saving') : state === 'error' ? t('saveErrorShort') : t('savedShort')}</span>
       <span className="sr">{full}</span>
     </span>
   );

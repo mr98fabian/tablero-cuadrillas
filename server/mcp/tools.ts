@@ -553,7 +553,8 @@ const WRITE_TOOLS: ToolDef[] = [
         parent_id: bossId,
         building,
         ...(a.apodo ? { nickname: a.apodo as string } : {}),
-        ...(a.titulo ? { title: a.titulo as string } : {}),
+        // title es NOT NULL en la base: siempre string ('' si no se dio). Nunca null.
+        title: (a.titulo as string | undefined) ?? '',
         ...(a.vacante ? { vacant: true } : {}),
       };
       const dup = d.people.filter((p) => !p.vacant && norm(p.name) === norm(values.name!));
@@ -639,7 +640,7 @@ const WRITE_TOOLS: ToolDef[] = [
       const changes: string[] = [];
       if (a.nombre !== undefined && a.nombre !== p.name) { values.name = a.nombre as string; changes.push(`nombre «${p.name}» → «${a.nombre}»`); }
       if (a.apodo !== undefined && (a.apodo || null) !== (p.nickname ?? null)) { values.nickname = (a.apodo as string) || null; changes.push(`apodo → ${a.apodo ? `«${a.apodo}»` : '(sin apodo)'}`); }
-      if (a.titulo !== undefined && (a.titulo || null) !== (p.title ?? null)) { values.title = (a.titulo as string) || null; changes.push(`título → ${a.titulo ? `«${a.titulo}»` : '(sin título)'}`); }
+      if (a.titulo !== undefined && ((a.titulo as string) || '') !== (p.title ?? '')) { values.title = (a.titulo as string) || ''; changes.push(`título → ${a.titulo ? `«${a.titulo}»` : '(sin título)'}`); }
       if (a.edificio !== undefined && a.edificio !== p.building) { values.building = a.edificio as string; changes.push(`edificio ${p.building || '—'} → ${a.edificio || '—'}`); }
       if (a.circuitos_asignados !== undefined || a.circuitos_terminados !== undefined) {
         if (p.role !== 'foreman') throw new ToolError('Los circuitos solo se llevan en foremen.');

@@ -440,8 +440,8 @@ end $$;
 -- ==========================================================================
 -- Supabase concede por defecto ALL (incl. TRUNCATE, TRIGGER, REFERENCES) a anon y
 -- authenticated en tablas y secuencias nuevas de public. Aquí se recorta a lo que usa la app:
---   people       select, insert, update, delete  (admin edita/upsert; owner lee/respaldo;
---                                                  realtime de admin/owner. RLS filtra por rol)
+--   people       select                          (owner lee/respaldo; realtime de admin/owner.
+--                                                  Escritura SOLO vía save_people(), sección 9)
 --   profiles     select, update                  (perfil propio; owner lista y activa/cambia rol)
 --   data_version select                          (realtime del viewer; RLS: rol activo)
 --   audit_log    select                          (panel del owner; inserta el trigger definer)
@@ -451,7 +451,11 @@ end $$;
 
 revoke all on table profiles, people, data_version, audit_log from public, anon, authenticated;
 
-grant select, insert, update, delete on table people       to authenticated;
+-- people: SOLO lectura directa. Toda escritura de la app pasa por save_people() (sección 9:
+-- transaccional, con versión y guard anti-borrado masivo). Un cliente viejo/cacheado que intente
+-- insert/update/delete directo recibe 42501 (falla cerrado, no borra).
+revoke insert, update, delete on table people from authenticated;
+grant select                         on table people       to authenticated;
 grant select, update                 on table profiles     to authenticated;
 grant select                         on table data_version to authenticated;
 grant select                         on table audit_log    to authenticated;
@@ -498,3 +502,275 @@ do $$ begin
   alter publication supabase_realtime add table data_version;
 exception when duplicate_object then null;
 end $$;
+
+-- ==========================================================================
+-- 9. GUARDADO SEGURO (incidente de borrado masivo, dic-2026)
+-- ==========================================================================
+-- Incidente: el autosave del cliente calculaba un diff contra una «última copia sincronizada»
+-- local y mandaba insert/upsert/delete en PARALELO, sin transacción ni versión. Un estado local
+-- vacío/reemplazado borró 69 personas y el re-insert falló por title = null (23502).
+-- Defensa en el servidor (no solo UI):
+--   9a. title nunca null (default '' + not null).
+--   9b. people_delete_needs_confirm(): regla ÚNICA de borrado masivo (la replica el cliente).
+--   9c. trigger POR SENTENCIA que rechaza todo borrado masivo por CUALQUIER ruta (PostgREST,
+--       MCP, SQL) salvo que save_people() haya validado una confirmación con el número exacto.
+--   9d. get_people_admin(): personas + versión en UNA sola instantánea (baseline consistente).
+--   9e. save_people(): upserts + deletes en UNA transacción, con versión esperada (rechazo si
+--       cambió), validación NOT NULL / ids / jefes / ciclos, y guard de borrado masivo.
+-- Nada de esta sección borra datos al aplicar el script. 9a solo convierte title null → ''.
+
+-- ---------- 9a. title nunca null ----------
+-- La base viva ya tiene title NOT NULL (el insert del incidente falló con 23502); el repo no.
+-- Se alinea: backfill '' (solo filas con null; en la base viva no hay) + default + not null.
+update people set title = '' where title is null;
+alter table people alter column title set default '';
+alter table people alter column title set not null;
+
+-- ---------- 9b. regla de borrado masivo ----------
+-- Requiere confirmación explícita si el borrado (n filas de un total previo t):
+--   • deja la tabla vacía (n >= t), o
+--   • borra más de 5 filas, o
+--   • borra 2+ filas y más del 20 % del total.
+-- Constantes espejo en src/lib/syncPlan.ts (MASS_DELETE_MAX, MASS_DELETE_FRACTION).
+create or replace function people_delete_needs_confirm(p_n integer, p_total integer)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+  select coalesce(p_n, 0) > 0
+     and (p_n >= coalesce(p_total, 0)
+          or p_n > 5
+          or (p_n >= 2 and p_n * 5 > coalesce(p_total, 0)));
+$$;
+
+revoke all on function people_delete_needs_confirm(integer, integer) from public, anon;
+grant execute on function people_delete_needs_confirm(integer, integer) to authenticated;
+
+-- ---------- 9c. guard por sentencia (todas las rutas) ----------
+-- Se dispara una vez por DELETE con la tabla de filas borradas. Si la regla 9b exige
+-- confirmación y la transacción no trae cuadrilla.mass_delete_ok = <n exacto> (solo lo fija
+-- save_people tras validar p_confirm_deletes), aborta y no se borra nada.
+-- Mantenimiento manual legítimo en SQL Editor: «select set_config('cuadrilla.mass_delete_ok', '<n>', true);»
+-- en la misma transacción, con el número exacto de filas.
+create or replace function people_mass_delete_guard()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_n         integer;
+  v_remaining integer;
+begin
+  select count(*) into v_n from deleted_rows;
+  select count(*) into v_remaining from people;
+  if people_delete_needs_confirm(v_n, v_n + v_remaining)
+     and coalesce(current_setting('cuadrilla.mass_delete_ok', true), '') is distinct from v_n::text then
+    raise exception 'borrado_masivo_bloqueado'
+      using errcode = 'P0001',
+            detail  = format('Se intentaron borrar %s de %s personas en una sola operación.', v_n, v_n + v_remaining),
+            hint    = 'Un guardado normal no puede vaciar ni borrar una fracción grande del tablero. Requiere confirmación explícita.';
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function people_mass_delete_guard() from public, anon, authenticated;
+
+drop trigger if exists people_mass_delete_guard on people;
+create trigger people_mass_delete_guard
+  after delete on people
+  referencing old table as deleted_rows
+  for each statement execute function people_mass_delete_guard();
+
+-- ---------- 9d. lectura admin/owner con versión ----------
+-- Una sola sentencia ⇒ una sola instantánea: version y people son coherentes entre sí.
+-- Falla (42501) si no hay rol admin/owner activo: NUNCA devuelve «0 personas» por RLS.
+create or replace function get_people_admin()
+returns jsonb
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+begin
+  if auth.uid() is null or get_my_role() is null or get_my_role() not in ('admin', 'owner') then
+    raise exception 'sin acceso' using errcode = '42501';
+  end if;
+
+  return (
+    select jsonb_build_object(
+      'version', (select dv.version from data_version dv where dv.id = 1),
+      'people',  coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id',                p.id,
+          'name',              p.name,
+          'nickname',          p.nickname,
+          'role',              p.role,
+          'title',             coalesce(p.title, ''),
+          'parent_id',         p.parent_id,
+          'building',          coalesce(p.building, ''),
+          'phone',             p.phone,
+          'certs',             coalesce(p.certs, '[]'::jsonb),
+          'circuits_assigned', p.circuits_assigned,
+          'circuits_done',     p.circuits_done,
+          'vacant',            coalesce(p.vacant, false)
+        ) order by p.id)
+        from people p
+      ), '[]'::jsonb)
+    )
+  );
+end;
+$$;
+
+revoke all on function get_people_admin() from public, anon;
+grant execute on function get_people_admin() to authenticated;
+
+-- ---------- 9e. guardado transaccional ----------
+-- p_base_version     versión de data_version sobre la que el cliente calculó el diff (obligatoria).
+-- p_upserts          jsonb array de filas completas (snake_case) a insertar/actualizar.
+-- p_delete_ids       ids a borrar.
+-- p_confirm_deletes  número EXACTO de filas a borrar confirmado por el usuario en un diálogo
+--                    explícito; solo se exige si people_delete_needs_confirm() lo pide.
+-- Errores (SQLSTATE): 42501 sin acceso · 40001 conflicto_version · P0001 borrado_masivo_bloqueado /
+-- sin_baseline · 22023 validación · 23502/23503 integridad. Cualquier error ⇒ rollback total.
+create or replace function save_people(
+  p_base_version    bigint,
+  p_upserts         jsonb,
+  p_delete_ids      text[],
+  p_confirm_deletes integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_version bigint;
+  v_total   integer;
+  v_del     integer;
+  v_up      integer;
+  v_bad     text;
+  v_ids     text[] := coalesce(p_delete_ids, '{}'::text[]);
+  v_rows    jsonb  := coalesce(p_upserts, '[]'::jsonb);
+begin
+  -- Solo admin ACTIVO escribe (mismo criterio que las policies de people).
+  if auth.uid() is null or get_my_role() is distinct from 'admin' then
+    raise exception 'sin acceso' using errcode = '42501';
+  end if;
+
+  if p_base_version is null then
+    raise exception 'sin_baseline' using errcode = 'P0001',
+      hint = 'El tablero no terminó de cargar desde el servidor; recarga antes de guardar.';
+  end if;
+  if jsonb_typeof(v_rows) <> 'array' then
+    raise exception 'upserts' using errcode = '22023', detail = 'p_upserts debe ser un arreglo JSON.';
+  end if;
+  if jsonb_array_length(v_rows) > 5000 or cardinality(v_ids) > 5000 then
+    raise exception 'demasiadas filas' using errcode = '22023';
+  end if;
+
+  -- Serializa escritores y verifica la versión (bloqueo de la fila única de data_version).
+  select dv.version into v_version from data_version dv where dv.id = 1 for update;
+  if v_version is null or v_version <> p_base_version then
+    raise exception 'conflicto_version' using errcode = '40001',
+      detail = format('Versión base %s, versión actual %s.', p_base_version, coalesce(v_version::text, 'sin fila')),
+      hint   = 'Otro cambio llegó antes. Recarga el tablero y repite tu cambio.';
+  end if;
+
+  -- Validación de filas (NOT NULL y forma). Nada se escribe si una sola falla.
+  select coalesce(e ->> 'id', '(sin id)') into v_bad
+    from jsonb_array_elements(v_rows) e
+   where jsonb_typeof(e) <> 'object'
+      or coalesce(e ->> 'id', '') !~ '^[A-Za-z0-9_-]{1,64}$'
+      or coalesce(btrim(e ->> 'name'), '') = ''
+      or coalesce(e ->> 'role', '') not in ('jefatura', 'super', 'gf', 'foreman', 'journeyman', 'apprentice')
+      or (e ->> 'parent_id') = (e ->> 'id')
+      or (e ? 'certs' and jsonb_typeof(e -> 'certs') not in ('array', 'null'))
+   limit 1;
+  if v_bad is not null then
+    raise exception 'fila_invalida' using errcode = '22023',
+      detail = format('La persona %s no tiene id, nombre o rol válidos (o es su propio jefe).', v_bad);
+  end if;
+
+  select x into v_bad
+    from (select e ->> 'id' as x from jsonb_array_elements(v_rows) e) s
+   group by x having count(*) > 1 limit 1;
+  if v_bad is not null then
+    raise exception 'id_duplicado' using errcode = '22023', detail = format('Id repetido: %s.', v_bad);
+  end if;
+
+  select e ->> 'id' into v_bad
+    from jsonb_array_elements(v_rows) e
+   where (e ->> 'id') = any (v_ids) limit 1;
+  if v_bad is not null then
+    raise exception 'id_en_upsert_y_delete' using errcode = '22023', detail = format('Id %s a la vez guardado y borrado.', v_bad);
+  end if;
+
+  -- Guard de borrado masivo (misma regla que el trigger 9c).
+  select count(*) into v_total from people;
+  select count(*) into v_del from people where id = any (v_ids);
+  if people_delete_needs_confirm(v_del, v_total) then
+    if p_confirm_deletes is distinct from v_del then
+      raise exception 'borrado_masivo_bloqueado' using errcode = 'P0001',
+        detail = format('El guardado borraría %s de %s personas.', v_del, v_total),
+        hint   = 'Un guardado normal no puede vaciar ni borrar una fracción grande del tablero. Requiere confirmación explícita.';
+    end if;
+    perform set_config('cuadrilla.mass_delete_ok', v_del::text, true);
+  end if;
+
+  -- 1) upserts (una sola sentencia: las FK de padres se verifican al final de la sentencia).
+  insert into people as t (id, name, nickname, role, title, parent_id, building, phone, certs,
+                           circuits_assigned, circuits_done, vacant)
+  select e ->> 'id',
+         btrim(e ->> 'name'),
+         nullif(e ->> 'nickname', ''),
+         e ->> 'role',
+         coalesce(e ->> 'title', ''),
+         nullif(e ->> 'parent_id', ''),
+         coalesce(e ->> 'building', ''),
+         nullif(e ->> 'phone', ''),
+         case when jsonb_typeof(e -> 'certs') = 'array' then e -> 'certs' else '[]'::jsonb end,
+         (e ->> 'circuits_assigned')::integer,
+         (e ->> 'circuits_done')::integer,
+         coalesce((e ->> 'vacant')::boolean, false)
+    from jsonb_array_elements(v_rows) e
+  on conflict (id) do update set
+         name              = excluded.name,
+         nickname          = excluded.nickname,
+         role              = excluded.role,
+         title             = excluded.title,
+         parent_id         = excluded.parent_id,
+         building          = excluded.building,
+         phone             = excluded.phone,
+         certs             = excluded.certs,
+         circuits_assigned = excluded.circuits_assigned,
+         circuits_done     = excluded.circuits_done,
+         vacant            = excluded.vacant;
+  get diagnostics v_up = row_count;
+
+  -- 2) deletes, DESPUÉS de los upserts y en la misma transacción.
+  if cardinality(v_ids) > 0 then
+    delete from people where id = any (v_ids);
+  end if;
+
+  -- 3) integridad final: sin ciclos de jefes.
+  with recursive up (start_id, cur, depth) as (
+    select id, parent_id, 1 from people where parent_id is not null
+    union all
+    select u.start_id, p.parent_id, u.depth + 1
+      from up u join people p on p.id = u.cur
+     where p.parent_id is not null and u.depth < 64 and u.cur <> u.start_id
+  )
+  select start_id into v_bad from up where cur = start_id or depth >= 64 limit 1;
+  if v_bad is not null then
+    raise exception 'ciclo_de_jefes' using errcode = '22023', detail = format('La persona %s quedaría en un ciclo de jefes.', v_bad);
+  end if;
+
+  select dv.version into v_version from data_version dv where dv.id = 1;
+  return jsonb_build_object('ok', true, 'version', v_version, 'upserted', v_up, 'deleted', v_del);
+end;
+$$;
+
+revoke all on function save_people(bigint, jsonb, text[], integer) from public, anon;
+grant execute on function save_people(bigint, jsonb, text[], integer) to authenticated;
