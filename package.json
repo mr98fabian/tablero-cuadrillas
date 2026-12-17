@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.fb.json && vite build && vite build -c vite.bitacora.config.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "npx playwright test"

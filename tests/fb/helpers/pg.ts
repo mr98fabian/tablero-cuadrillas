@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
-export const FOREMAN_SQL = readFileSync(join(__dirname, '..', '..', '..', 'supabase', 'foreman.sql'), 'utf8');
+export const FOREMAN_SQL = readFileSync(join(process.cwd(), 'supabase', 'foreman.sql'), 'utf8');
 
 export const SUPABASE_SHIM = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;

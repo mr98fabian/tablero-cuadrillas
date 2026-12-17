@@ -8,7 +8,13 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'], navigateFallback: 'index.html' },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
+        navigateFallback: 'index.html',
+        // Excepción aprobada por Fabian (2026-12-17): la ruta secreta y la API nunca las sirve este SW.
+        navigateFallbackDenylist: [/^\/f(\/|$)/, /^\/api\//],
+        globIgnores: ['f/**'],
+      },
       manifest: {
         id: '/',
         name: 'CuadrillaOS',
