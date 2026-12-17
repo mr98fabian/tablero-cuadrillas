@@ -85,7 +85,7 @@ test('baseline C2 (documental): en la línea base el SW SÍ se come /f/', async 
   await p.reload();
   await expect.poll(() => p.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await p.goto(`/f/${process.env.FB_E2E_TOKEN}`);
-  writeFileSync(`${EVIDENCE}/regresion-C2-linea-base.json`, JSON.stringify({ url_final: new URL(p.url()).pathname, titulo: await p.title() }, null, 2));
+  writeFileSync(`${EVIDENCE}/regresion-C2-linea-base.json`, JSON.stringify({ url_final: new URL(p.url()).pathname.replace(process.env.FB_E2E_TOKEN!, "<token-e2e>"), titulo: await p.title() }, null, 2));
   expect(await p.title()).toContain('Tablero de Cuadrillas'); // sirvió el organigrama, la puerta nunca se ejecutó
   await ctx.close();
 });
