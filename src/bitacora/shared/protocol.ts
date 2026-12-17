@@ -65,6 +65,11 @@ export interface SyncResponse {
   rejected: { id: string; code: string; reason: string }[];
 }
 
+export interface PullPage {
+  rows: { t: TableName; seq: number; row: Record<string, unknown> }[];
+  cursor: number;
+}
+
 export type MediaSignResponse =
   | { status: 'upload'; url: string; path: string }
   | { status: 'exists'; path: string }

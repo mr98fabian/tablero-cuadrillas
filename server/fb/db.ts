@@ -3,7 +3,9 @@
  * Implementación real: PostgREST + Storage de Supabase con la clave de servidor, por fetch directo
  * (sin supabase-js: lo usa también el middleware). La lógica vive en SQL (supabase/foreman.sql).
  */
-import type { TableName } from '../../src/bitacora/shared/protocol.js';
+import type { PullPage, TableName } from '../../src/bitacora/shared/protocol.js';
+
+export type { PullPage };
 
 export const BUCKET = 'fb-media';
 
@@ -16,11 +18,6 @@ export class DbError extends Error {
 /** Errores de datos (no de red ni de servidor): clase 22 (dato), 23 (integridad), 42501 (permiso). */
 export const isDataError = (e: unknown) =>
   e instanceof DbError && !!e.code && (/^2[23]/.test(e.code) || e.code === '42501');
-
-export interface PullPage {
-  rows: { t: TableName; seq: number; row: Record<string, unknown> }[];
-  cursor: number;
-}
 
 export interface FbDb {
   syncBatch(payload: Partial<Record<TableName, unknown[]>>): Promise<{ accepted: string[]; deferred: { id: string; code: string }[] }>;
