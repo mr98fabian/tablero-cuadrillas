@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.server.json",
+  "include": ["middleware.ts", "server/fb", "api/fb", "src/bitacora/shared"]
+}
