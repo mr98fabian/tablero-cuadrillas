@@ -92,12 +92,20 @@ export function Plano() {
     const g = gesture.current;
     ptrs.current.delete(e.pointerId);
     if (ptrs.current.size === 0) {
-      if (g && g.moved <= 8 && g.target && performance.now() - g.t0 < 800) tap(g.target);
+      // No se abre aquí: se abre en el `click` que el navegador despacha DESPUÉS de este toque.
+      // Abrir en pointerup provocaba un «ghost click» sobre el botón del panel recién abierto.
+      lastTap.current = g && g.moved <= 8 && g.target && performance.now() - g.t0 < 800 ? { el: g.target, at: performance.now() } : null;
       gesture.current = null;
     } else if (ptrs.current.size === 1 && g) {
       const [p] = [...ptrs.current.values()];
       gesture.current = { ...g, start: v, p0: p!, d0: 0 };
     }
+  }
+  const lastTap = useRef<{ el: Element; at: number } | null>(null);
+  function onClick() {
+    const t = lastTap.current;
+    lastTap.current = null;
+    if (t && performance.now() - t.at < 1000) tap(t.el);
   }
   function tap(el: Element) {
     const eq = el.getAttribute('data-eq');
@@ -116,7 +124,7 @@ export function Plano() {
   const zSt = useMemo(() => Object.fromEntries(ZONAS.map((z) => [z.key, zoneStatus(z.key, data, today)])), [data, today]);
 
   return (
-    <div className="fb-plano" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}>
+    <div className="fb-plano" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onClick={onClick} onWheel={onWheel}>
       <svg width={size.w} height={size.h} role="img" aria-label={`Plano del edificio ficticio ${EDIFICIO.nombre}`}>
         <g transform={`translate(${v.tx} ${v.ty}) scale(${s})`}>
           <rect x={-4} y={-4} width={EDIFICIO.viewBox.w + 8} height={EDIFICIO.viewBox.h + 8} rx={14} fill="#140d10" stroke="#4a2f3a" strokeWidth={2} />

@@ -13,7 +13,8 @@ const ICON: Record<EntryType, string> = { hecho: '✅', problema: '⚠️', idea
 const SELLO = { pending: '⏳ pendiente', synced: '✅ sincronizada', rejected: '⚠️ rechazada' } as const;
 
 function MediaView({ entryId }: { entryId: string }) {
-  const media = useFb((s) => s.data.media.filter((m) => m.entry_id === entryId));
+  const all = useFb((s) => s.data.media); // selector estable (Zustand v5): filtrar fuera del selector
+  const media = useMemo(() => all.filter((m) => m.entry_id === entryId), [all, entryId]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   useEffect(() => {
     let alive = true;
