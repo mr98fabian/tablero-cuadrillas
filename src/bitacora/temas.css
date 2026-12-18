@@ -1,0 +1,643 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   PIELES DEL BLUEPRINT — AZUL / BLANCO / NEGRO
+   Variables calibradas según ANTIGRAVITY-REFERENCIAS-MAPA.md (WCAG 2.1 AA)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── PIEL AZUL (Blueprint clásico) ─── */
+[data-piel='azul'] {
+  --bp-bg: #0D2B52;
+  --bp-surface: #0A2242;
+  --bp-grid-minor: #1A4378;
+  --bp-grid-major: #2A5C9A;
+  --bp-wall: #F0F7FF;
+  --bp-line-sec: #A8CCF0;
+  --bp-text: #F8FBFF;
+  --bp-text-muted: #99C0E6;
+  --bp-iso-side: #163F73;
+  --bp-iso-shadow: rgba(6,22,43,0.60);
+  /* Estados calibrados para azul */
+  --st-gris-stroke: #B0BEC5;
+  --st-gris-fill: rgba(176,190,197,0.16);
+  --st-amarillo-stroke: #FACC15;
+  --st-amarillo-fill: rgba(250,204,21,0.20);
+  --st-verde-stroke: #4ADE80;
+  --st-verde-fill: rgba(74,222,128,0.18);
+  --st-rojo-stroke: #FF6B6B;
+  --st-rojo-fill: rgba(255,107,107,0.22);
+  --st-azul-novedad: #60A5FA;
+}
+
+/* ─── PIEL BLANCO (Papel/Plotter) ─── */
+[data-piel='blanco'] {
+  --bp-bg: #FAF9F5;
+  --bp-surface: #F1EFE8;
+  --bp-grid-minor: #E5E2D8;
+  --bp-grid-major: #CBC6B8;
+  --bp-wall: #1A1D21;
+  --bp-line-sec: #4B5563;
+  --bp-text: #111827;
+  --bp-text-muted: #5A6370;
+  --bp-iso-side: #DDD8CA;
+  --bp-iso-shadow: rgba(26,29,33,0.14);
+  /* Estados calibrados para blanco */
+  --st-gris-stroke: #64748B;
+  --st-gris-fill: rgba(100,116,139,0.14);
+  --st-amarillo-stroke: #B45309;
+  --st-amarillo-fill: #FEF08A;
+  --st-verde-stroke: #15803D;
+  --st-verde-fill: rgba(34,197,94,0.16);
+  --st-rojo-stroke: #DC2626;
+  --st-rojo-fill: rgba(220,38,38,0.15);
+  --st-azul-novedad: #2563EB;
+}
+
+/* ─── PIEL NEGRO (CAD Dark Mode) ─── */
+[data-piel='negro'] {
+  --bp-bg: #12151A;
+  --bp-surface: #1A1F26;
+  --bp-grid-minor: #202630;
+  --bp-grid-major: #2E3745;
+  --bp-wall: #F1F5F9;
+  --bp-line-sec: #94A3B8;
+  --bp-text: #F8FAFC;
+  --bp-text-muted: #8B98A9;
+  --bp-iso-side: #262D38;
+  --bp-iso-shadow: rgba(0,0,0,0.50);
+  /* Estados calibrados para negro */
+  --st-gris-stroke: #9CA3AF;
+  --st-gris-fill: rgba(156,163,175,0.14);
+  --st-amarillo-stroke: #FBBF24;
+  --st-amarillo-fill: rgba(251,191,36,0.18);
+  --st-verde-stroke: #34D399;
+  --st-verde-fill: rgba(52,211,153,0.16);
+  --st-rojo-stroke: #F87171;
+  --st-rojo-fill: rgba(248,113,113,0.20);
+  --st-azul-novedad: #38BDF8;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   RESTYLE BLUEPRINT/2.5D — SECUENCIA, BITACORA, COMPONENTES
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── Fondo con retícula de plano técnico ─── */
+[data-piel] .fb-page,
+[data-piel] .fb-hoja {
+  background-color: var(--bp-bg);
+  background-image:
+    linear-gradient(var(--bp-grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid-minor) 1px, transparent 1px),
+    linear-gradient(var(--bp-grid-major) 2px, transparent 2px),
+    linear-gradient(90deg, var(--bp-grid-major) 2px, transparent 2px);
+  background-size:
+    20px 20px,
+    20px 20px,
+    100px 100px,
+    100px 100px;
+  color: var(--bp-text);
+}
+
+/* ─── Tipografía técnica ─── */
+[data-piel] .fb-h2,
+[data-piel] .fb-hoja h2,
+[data-piel] .fb-hoja h3,
+[data-piel] .fb-seq h3 {
+  font-family: 'Archivo Variable', 'IBM Plex Mono', monospace;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bp-wall);
+  border-bottom: 2px solid var(--bp-line-sec);
+  padding-bottom: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+[data-piel] .fb-sub,
+[data-piel] .fb-text-muted,
+[data-piel] .fb-aviso-mini {
+  color: var(--bp-text-muted);
+}
+
+/* ─── Tarjetas con borde técnico (sin sombras flotantes genéricas) ─── */
+[data-piel] .fb-card {
+  background: var(--bp-surface);
+  border: 1.5px solid var(--bp-line-sec);
+  border-radius: 2px;
+  box-shadow: 3px 3px 0 var(--bp-iso-shadow);
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+[data-piel] .fb-card-rojo {
+  border-color: var(--st-rojo-stroke);
+  background: var(--st-rojo-fill);
+}
+
+/* ─── Hoja (panel de equipo/zona/resumen) ─── */
+[data-piel] .fb-hoja {
+  border-left: 3px solid var(--bp-wall);
+}
+
+[data-piel] .fb-hoja-top {
+  background: var(--bp-surface);
+  border-bottom: 2px solid var(--bp-line-sec);
+}
+
+[data-piel] .fb-volver {
+  color: var(--bp-line-sec);
+  font-weight: 600;
+}
+
+/* ─── Chip de estado con 2.5D sutil ─── */
+[data-piel] .fb-chip-estado {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border: 1.5px solid var(--bp-wall);
+  border-radius: 2px;
+  box-shadow: 2px 2px 0 var(--bp-iso-shadow);
+}
+
+/* ─── Secuencia: pasos con estética de plano ─── */
+[data-piel] .fb-seq {
+  border: 2px solid var(--bp-line-sec);
+  border-radius: 2px;
+  padding: 0.75rem;
+  margin-top: 1rem;
+  background:
+    linear-gradient(var(--bp-grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid-minor) 1px, transparent 1px),
+    var(--bp-surface);
+  background-size: 16px 16px, 16px 16px, 100% 100%;
+}
+
+[data-piel] .fb-pasos {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  counter-reset: paso;
+}
+
+[data-piel] .fb-paso {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px dashed var(--bp-grid-major);
+  position: relative;
+}
+
+[data-piel] .fb-paso:last-child {
+  border-bottom: none;
+}
+
+[data-piel] .fb-paso-num {
+  min-width: 2rem;
+  height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-family: 'Archivo Variable', monospace;
+  border: 2px solid var(--bp-line-sec);
+  background: var(--bp-surface);
+  box-shadow: 2px 2px 0 var(--bp-iso-shadow);
+}
+
+[data-piel] .fb-paso.hecho .fb-paso-num {
+  background: var(--st-verde-fill);
+  border-color: var(--st-verde-stroke);
+  color: var(--st-verde-stroke);
+}
+
+[data-piel] .fb-paso.siguiente .fb-paso-num {
+  background: var(--st-amarillo-fill);
+  border-color: var(--st-amarillo-stroke);
+  color: var(--bp-text);
+  animation: pulso-num 1.5s ease-in-out infinite;
+}
+
+@keyframes pulso-num {
+  0%, 100% { box-shadow: 2px 2px 0 var(--bp-iso-shadow); }
+  50% { box-shadow: 2px 2px 0 var(--bp-iso-shadow), 0 0 8px var(--st-amarillo-stroke); }
+}
+
+[data-piel] .fb-paso.bloqueado .fb-paso-num {
+  background: var(--st-gris-fill);
+  border-color: var(--st-gris-stroke);
+  color: var(--st-gris-stroke);
+  border-style: dashed;
+}
+
+[data-piel] .fb-paso-body {
+  flex: 1;
+}
+
+[data-piel] .fb-accion {
+  font-weight: 500;
+  color: var(--bp-text);
+  margin-bottom: 0.25rem;
+}
+
+[data-piel] .fb-esperado {
+  font-size: 0.85rem;
+  color: var(--bp-text-muted);
+}
+
+[data-piel] .fb-marca {
+  font-size: 0.8rem;
+  color: var(--st-verde-stroke);
+  margin-top: 0.25rem;
+}
+
+[data-piel] .fb-hold {
+  background: var(--st-amarillo-fill);
+  border: 2px solid var(--st-amarillo-stroke);
+  color: var(--bp-text);
+  padding: 0.25rem 0.5rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 0.5rem;
+}
+
+/* ─── Barra de progreso técnica ─── */
+[data-piel] .fb-progreso {
+  position: relative;
+  height: 1.5rem;
+  background: var(--bp-surface);
+  border: 2px solid var(--bp-line-sec);
+  margin-bottom: 1rem;
+  overflow: hidden;
+}
+
+[data-piel] .fb-progreso > div {
+  height: 100%;
+  background: var(--st-verde-fill);
+  border-right: 2px solid var(--st-verde-stroke);
+  transition: width 0.3s ease;
+}
+
+[data-piel] .fb-progreso > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--bp-text);
+}
+
+/* ─── Tags de fase ─── */
+[data-piel] .fb-paso-tags .tag {
+  display: inline-block;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  border: 1px solid var(--bp-line-sec);
+  margin-right: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+[data-piel] .fb-paso-tags .tag.h0 {
+  background: var(--st-gris-fill);
+  border-color: var(--st-gris-stroke);
+}
+
+[data-piel] .fb-paso-tags .tag.hold {
+  background: var(--st-amarillo-fill);
+  border-color: var(--st-amarillo-stroke);
+}
+
+/* ─── Botones técnicos ─── */
+[data-piel] .fb-btn,
+[data-piel] .fb-btn-sec,
+[data-piel] .fb-hecho {
+  font-family: 'Archivo Variable', sans-serif;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-radius: 2px;
+  box-shadow: 2px 2px 0 var(--bp-iso-shadow);
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+[data-piel] .fb-btn:active,
+[data-piel] .fb-btn-sec:active,
+[data-piel] .fb-hecho:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+[data-piel] .fb-btn {
+  background: var(--bp-line-sec);
+  color: var(--bp-bg);
+  border: 1.5px solid var(--bp-wall);
+}
+
+[data-piel] .fb-btn-sec {
+  background: transparent;
+  color: var(--bp-line-sec);
+  border: 1.5px solid var(--bp-line-sec);
+}
+
+[data-piel] .fb-hecho {
+  background: var(--st-verde-fill);
+  color: var(--st-verde-stroke);
+  border: 2px solid var(--st-verde-stroke);
+}
+
+[data-piel] .fb-abortar {
+  background: var(--st-rojo-fill);
+  color: var(--st-rojo-stroke);
+  border: 2px solid var(--st-rojo-stroke);
+  font-weight: 700;
+  text-transform: uppercase;
+  box-shadow: 2px 2px 0 var(--bp-iso-shadow);
+}
+
+/* ─── Bitácora: timeline técnico ─── */
+[data-piel] .fb-timeline {
+  border-left: 3px solid var(--bp-line-sec);
+  margin-left: 1rem;
+  padding-left: 1rem;
+}
+
+[data-piel] .fb-hora {
+  font-family: 'Archivo Variable', monospace;
+  font-weight: 700;
+  color: var(--bp-text-muted);
+  position: relative;
+  margin-left: -1.75rem;
+}
+
+[data-piel] .fb-hora::before {
+  content: '';
+  position: absolute;
+  left: -0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 10px;
+  background: var(--bp-line-sec);
+  border: 2px solid var(--bp-wall);
+}
+
+/* ─── Entrada con estilo de plano ─── */
+[data-piel] .fb-entry {
+  background: var(--bp-surface);
+  border: 1.5px solid var(--bp-line-sec);
+  border-radius: 2px;
+  padding: 0.5rem;
+  margin-bottom: 0.5rem;
+  box-shadow: 2px 2px 0 var(--bp-iso-shadow);
+}
+
+[data-piel] .fb-entry header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  border-bottom: 1px solid var(--bp-grid-major);
+  padding-bottom: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+[data-piel] .fb-entry-tipo {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
+
+[data-piel] .fb-entry time {
+  font-family: monospace;
+  font-size: 0.7rem;
+  color: var(--bp-text-muted);
+}
+
+[data-piel] .fb-sello {
+  font-size: 0.65rem;
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--bp-line-sec);
+}
+
+[data-piel] .fb-sello.s-synced { border-color: var(--st-verde-stroke); color: var(--st-verde-stroke); }
+[data-piel] .fb-sello.s-pending { border-color: var(--st-amarillo-stroke); color: var(--st-amarillo-stroke); }
+[data-piel] .fb-sello.s-rejected { border-color: var(--st-rojo-stroke); color: var(--st-rojo-stroke); }
+
+[data-piel] .fb-entry-lugar {
+  font-size: 0.75rem;
+  color: var(--bp-text-muted);
+  font-style: italic;
+}
+
+[data-piel] .fb-entry-texto {
+  color: var(--bp-text);
+  margin: 0.25rem 0;
+}
+
+/* Estados de entrada por tipo */
+[data-piel] .fb-entry.t-problema { border-left: 4px solid var(--st-rojo-stroke); }
+[data-piel] .fb-entry.t-hecho { border-left: 4px solid var(--st-verde-stroke); }
+[data-piel] .fb-entry.t-idea { border-left: 4px solid var(--st-amarillo-stroke); }
+
+[data-piel] .fb-abierto {
+  color: var(--st-rojo-stroke);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+[data-piel] .fb-resuelto {
+  color: var(--st-verde-stroke);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+/* ─── Chips/filtros ─── */
+[data-piel] .fb-chips {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+[data-piel] .fb-chip {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  background: transparent;
+  color: var(--bp-text-muted);
+  border: 1.5px solid var(--bp-line-sec);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+[data-piel] .fb-chip.on {
+  background: var(--bp-line-sec);
+  color: var(--bp-bg);
+}
+
+/* ─── Cierre de turno ─── */
+[data-piel] .fb-cierre {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 2px dashed var(--bp-grid-major);
+}
+
+[data-piel] .fb-cerrar-turno {
+  background: var(--bp-surface);
+  border: 2px solid var(--bp-wall);
+  color: var(--bp-wall);
+}
+
+/* ─── Resumen ─── */
+[data-piel] .fb-resumen section {
+  margin-bottom: 1rem;
+}
+
+[data-piel] .fb-resumen h3 {
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--bp-line-sec);
+  padding-bottom: 0.25rem;
+}
+
+[data-piel] .fb-resumen ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+[data-piel] .fb-resumen li {
+  padding: 0.25rem 0;
+  border-bottom: 1px dashed var(--bp-grid-minor);
+}
+
+[data-piel] .fb-linea {
+  color: var(--bp-line-sec);
+  text-decoration: underline;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* ─── Inputs técnicos ─── */
+[data-piel] .fb-input {
+  background: var(--bp-bg);
+  border: 1.5px solid var(--bp-line-sec);
+  color: var(--bp-text);
+  padding: 0.5rem;
+  font-family: 'Archivo Variable', sans-serif;
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
+[data-piel] .fb-input::placeholder {
+  color: var(--bp-text-muted);
+}
+
+/* ─── Modal técnico ─── */
+[data-piel] .fb-modal {
+  background: rgba(0,0,0,0.7);
+}
+
+[data-piel] .fb-modal-box {
+  background: var(--bp-surface);
+  border: 2px solid var(--bp-wall);
+  box-shadow: 4px 4px 0 var(--bp-iso-shadow);
+}
+
+/* ─── Lista de equipos ─── */
+[data-piel] .fb-lista-eq {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+[data-piel] .fb-eq-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+[data-piel] .fb-eq-btn i {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--bp-wall);
+  box-shadow: 1px 1px 0 var(--bp-iso-shadow);
+}
+
+/* ─── Selector de piel en Ajustes ─── */
+[data-piel] .fb-piel-selector {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+[data-piel] .fb-piel-btn {
+  flex: 1;
+  min-width: 80px;
+  padding: 0.75rem 0.5rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  border: 2px solid;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+[data-piel] .fb-piel-btn:active {
+  transform: scale(0.98);
+}
+
+[data-piel] .fb-piel-btn[data-p='azul'] {
+  background: #0D2B52;
+  color: #F0F7FF;
+  border-color: #A8CCF0;
+}
+
+[data-piel] .fb-piel-btn[data-p='blanco'] {
+  background: #FAF9F5;
+  color: #1A1D21;
+  border-color: #4B5563;
+}
+
+[data-piel] .fb-piel-btn[data-p='negro'] {
+  background: #12151A;
+  color: #F1F5F9;
+  border-color: #94A3B8;
+}
+
+[data-piel] .fb-piel-btn.activa {
+  box-shadow: 0 0 0 3px var(--st-azul-novedad);
+}
+
+/* ─── Avisos y ayuda ─── */
+[data-piel] .fb-ayuda {
+  font-size: 0.8rem;
+  color: var(--bp-text-muted);
+  border-left: 2px solid var(--bp-line-sec);
+  padding-left: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+[data-piel] .fb-aviso {
+  font-size: 0.8rem;
+  color: var(--st-amarillo-stroke);
+  border: 1px solid var(--st-amarillo-stroke);
+  background: var(--st-amarillo-fill);
+  padding: 0.25rem 0.5rem;
+}
+
+/* ─── Scroll horizontal ─── */
+[data-piel] .fb-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bp-line-sec) var(--bp-surface);
+}
