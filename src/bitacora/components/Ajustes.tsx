@@ -1,7 +1,31 @@
-/** Ajustes mínimos (DISENO §4.6 + investigación §2b): nombre, sync, instalar, almacenamiento, avisos. */
+/** Ajustes mínimos (DISENO §4.6 + investigación §2b): nombre, sync, instalar, almacenamiento, avisos, piel. */
 import { useEffect, useState } from 'react';
 import { AVISO_FICTICIO } from '../core/compact';
 import { useFb } from '../store';
+
+// ─── Pieles del blueprint ───
+export type Piel = 'azul' | 'blanco' | 'negro';
+const PIELES: { key: Piel; label: string }[] = [
+  { key: 'azul', label: 'Azul' },
+  { key: 'blanco', label: 'Blanco' },
+  { key: 'negro', label: 'Negro' },
+];
+const PIEL_KEY = 'fb-piel';
+
+export function getPiel(): Piel {
+  if (typeof localStorage === 'undefined') return 'azul';
+  const v = localStorage.getItem(PIEL_KEY);
+  return (v === 'azul' || v === 'blanco' || v === 'negro') ? v : 'azul';
+}
+
+export function setPiel(p: Piel) {
+  localStorage.setItem(PIEL_KEY, p);
+  document.documentElement.setAttribute('data-piel', p);
+}
+
+export function initPiel() {
+  document.documentElement.setAttribute('data-piel', getPiel());
+}
 
 export const AYUDA_SYNC = 'Se sincroniza solo cuando agarra el WiFi: al abrir la app, al volver a ella, después de guardar y cada rato mientras está abierta. Sin señal, todo se guarda en el teléfono y nada se pierde.';
 export const AVISO_BORRAR = 'Si borras la app de la pantalla de inicio con pendientes de sync, se pierden.';
@@ -21,11 +45,37 @@ export function Ajustes() {
   const [disp, setDisp] = useState(s.deviceName);
   const [guardado, setGuardado] = useState(false);
   const [canPrompt, setCanPrompt] = useState(!!deferred);
+  const [piel, setPielLocal] = useState<Piel>(getPiel());
   useEffect(() => { void s.refreshStorage(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cambiarPiel = (p: Piel) => {
+    setPiel(p);
+    setPielLocal(p);
+  };
 
   return (
     <div className="fb-page fb-ajustes">
       <h2 className="fb-h2">Ajustes</h2>
+
+      <section className="fb-card">
+        <h3>Piel del plano</h3>
+        <p className="fb-sub">Aspecto visual del mapa y la interfaz.</p>
+        <div className="fb-piel-selector" role="radiogroup" aria-label="Seleccionar piel">
+          {PIELES.map((p) => (
+            <button
+              key={p.key}
+              className={`fb-piel-btn ${piel === p.key ? 'activa' : ''}`}
+              data-p={p.key}
+              role="radio"
+              aria-checked={piel === p.key}
+              onClick={() => cambiarPiel(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className="fb-card">
         <h3>Mi nombre</h3>
         <p className="fb-sub">Firma pasos y entradas en este teléfono.</p>
