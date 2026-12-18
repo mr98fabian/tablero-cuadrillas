@@ -1,0 +1,287 @@
+/**
+ * Mapa cenital del F-301 — estilos propios con soporte para pieles (azul/blanco/negro).
+ * Las variables de piel se leen de [data-piel] en el contenedor raíz; default: azul.
+ */
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   VARIABLES DE PIEL — blueprint azul por defecto, con fallbacks
+   ══════════════════════════════════════════════════════════════════════════════ */
+:root, [data-piel="azul"] {
+  --mapa-bg: #0a1628;
+  --mapa-grid: rgba(59, 130, 246, 0.12);
+  --mapa-wall: #3b82f6;
+  --mapa-wall-thick: 3;
+  --mapa-door: #60a5fa;
+  --mapa-text: #93c5fd;
+  --mapa-text-room: #60a5fa;
+  --mapa-contour: #1e40af;
+  --mapa-zone-fill: rgba(59, 130, 246, 0.06);
+  --mapa-zone-stroke: rgba(59, 130, 246, 0.3);
+  --mapa-rack-fill: rgba(59, 130, 246, 0.15);
+  --mapa-rack-stroke: rgba(59, 130, 246, 0.35);
+  --mapa-eq-shadow: rgba(0, 0, 0, 0.5);
+  --mapa-eq-extrusion: rgba(0, 0, 0, 0.35);
+  --mapa-scale-line: #3b82f6;
+  --mapa-north: #3b82f6;
+}
+
+[data-piel="blanco"] {
+  --mapa-bg: #f8fafc;
+  --mapa-grid: rgba(100, 116, 139, 0.1);
+  --mapa-wall: #334155;
+  --mapa-wall-thick: 2.5;
+  --mapa-door: #64748b;
+  --mapa-text: #475569;
+  --mapa-text-room: #334155;
+  --mapa-contour: #94a3b8;
+  --mapa-zone-fill: rgba(100, 116, 139, 0.04);
+  --mapa-zone-stroke: rgba(100, 116, 139, 0.2);
+  --mapa-rack-fill: rgba(100, 116, 139, 0.08);
+  --mapa-rack-stroke: rgba(100, 116, 139, 0.25);
+  --mapa-eq-shadow: rgba(0, 0, 0, 0.15);
+  --mapa-eq-extrusion: rgba(0, 0, 0, 0.1);
+  --mapa-scale-line: #334155;
+  --mapa-north: #334155;
+}
+
+[data-piel="negro"] {
+  --mapa-bg: #0c0c0c;
+  --mapa-grid: rgba(255, 255, 255, 0.05);
+  --mapa-wall: #a1a1aa;
+  --mapa-wall-thick: 2.5;
+  --mapa-door: #d4d4d8;
+  --mapa-text: #a1a1aa;
+  --mapa-text-room: #d4d4d8;
+  --mapa-contour: #52525b;
+  --mapa-zone-fill: rgba(255, 255, 255, 0.03);
+  --mapa-zone-stroke: rgba(255, 255, 255, 0.15);
+  --mapa-rack-fill: rgba(255, 255, 255, 0.06);
+  --mapa-rack-stroke: rgba(255, 255, 255, 0.18);
+  --mapa-eq-shadow: rgba(0, 0, 0, 0.6);
+  --mapa-eq-extrusion: rgba(0, 0, 0, 0.5);
+  --mapa-scale-line: #a1a1aa;
+  --mapa-north: #a1a1aa;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   CONTENEDOR DEL MAPA
+   ══════════════════════════════════════════════════════════════════════════════ */
+.fb-mapa-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  overflow: hidden;
+  background: var(--mapa-bg, #0a1628);
+}
+
+.fb-mapa-wrap svg {
+  display: block;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   ESTRUCTURA ARQUITECTÓNICA
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+/* Retícula de fondo */
+.mapa-grid line {
+  stroke: var(--mapa-grid, rgba(59, 130, 246, 0.12));
+  stroke-width: 0.5;
+}
+
+/* Contorno exterior */
+.mapa-contour {
+  fill: none;
+  stroke: var(--mapa-contour, #1e40af);
+  stroke-width: 4;
+}
+
+/* Paredes interiores */
+.mapa-wall {
+  stroke: var(--mapa-wall, #3b82f6);
+  stroke-width: var(--mapa-wall-thick, 3);
+  stroke-linecap: round;
+}
+
+/* Puertas con arco */
+.mapa-door {
+  fill: none;
+  stroke: var(--mapa-door, #60a5fa);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 2;
+}
+
+.mapa-door-arc {
+  fill: none;
+  stroke: var(--mapa-door, #60a5fa);
+  stroke-width: 1;
+}
+
+/* Rótulos de cuarto */
+.mapa-room-label {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--mapa-text-room, #60a5fa);
+  text-anchor: middle;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   ZONAS Y RACKS
+   ══════════════════════════════════════════════════════════════════════════════ */
+.mapa-zone {
+  fill: var(--mapa-zone-fill, rgba(59, 130, 246, 0.06));
+  stroke: var(--mapa-zone-stroke, rgba(59, 130, 246, 0.3));
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.mapa-zone:focus-visible {
+  outline: none;
+  stroke: #ffd166;
+  stroke-width: 2;
+}
+
+.mapa-rack {
+  fill: var(--mapa-rack-fill, rgba(59, 130, 246, 0.15));
+  stroke: var(--mapa-rack-stroke, rgba(59, 130, 246, 0.35));
+  stroke-width: 0.5;
+}
+
+.mapa-rack-label {
+  font-size: 7px;
+  font-weight: 600;
+  fill: var(--mapa-text, #93c5fd);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   EQUIPOS 2.5D — extrusión isométrica sutil
+   ══════════════════════════════════════════════════════════════════════════════ */
+.mapa-eq {
+  cursor: pointer;
+  outline: none;
+}
+
+.mapa-eq:focus-visible .mapa-eq-top {
+  stroke: #ffd166;
+  stroke-width: 3;
+}
+
+/* Sombra proyectada */
+.mapa-eq-shadow {
+  fill: var(--mapa-eq-shadow, rgba(0, 0, 0, 0.5));
+}
+
+/* Extrusión lateral (efecto 2.5D) */
+.mapa-eq-extrusion {
+  fill: var(--mapa-eq-extrusion, rgba(0, 0, 0, 0.35));
+}
+
+/* Superficie superior del equipo (toma el color de estado) */
+.mapa-eq-top {
+  stroke: rgba(0, 0, 0, 0.3);
+  stroke-width: 1;
+}
+
+/* Texto del equipo */
+.mapa-eq-name {
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.mapa-eq-sub {
+  font-size: 9px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+/* Indicador de novedad */
+.mapa-eq-novedad {
+  fill: #3b82f6;
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   INDICADORES: NORTE Y ESCALA
+   ══════════════════════════════════════════════════════════════════════════════ */
+.mapa-north {
+  font-size: 12px;
+  font-weight: 800;
+  fill: var(--mapa-north, #3b82f6);
+  text-anchor: middle;
+}
+
+.mapa-north-arrow {
+  fill: var(--mapa-north, #3b82f6);
+}
+
+.mapa-scale-line {
+  stroke: var(--mapa-scale-line, #3b82f6);
+  stroke-width: 1.5;
+}
+
+.mapa-scale-text {
+  font-size: 8px;
+  font-weight: 600;
+  fill: var(--mapa-text, #93c5fd);
+  text-anchor: middle;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   CONTROLES
+   ══════════════════════════════════════════════════════════════════════════════ */
+.fb-mapa-ver-todo {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: var(--surface2, #261820);
+  border: 1px solid var(--line, #4a2f3a);
+  color: var(--text, #f7f2f3);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   LEYENDA (reutiliza estilos de styles.css pero puede sobrescribir)
+   ══════════════════════════════════════════════════════════════════════════════ */
+.fb-mapa-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text2, #c9b8bc);
+  background: var(--mapa-bg, #0a1628);
+  border-top: 1px solid var(--mapa-zone-stroke, rgba(59, 130, 246, 0.3));
+}
+
+.fb-mapa-leyenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fb-mapa-leyenda i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  display: inline-block;
+}
+
+.fb-mapa-leyenda i.fb-dot {
+  border-radius: 50%;
+  border: 2px solid #fff;
+}
