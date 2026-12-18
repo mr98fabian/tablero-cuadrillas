@@ -7,22 +7,25 @@
    VARIABLES DE PIEL — blueprint azul por defecto, con fallbacks
    ══════════════════════════════════════════════════════════════════════════════ */
 :root, [data-piel="azul"] {
-  --mapa-bg: #0a1628;
-  --mapa-grid: rgba(59, 130, 246, 0.12);
-  --mapa-wall: #3b82f6;
+  /* Blueprint clásico: misma paleta que --bp-* de temas.css (fondo azul real, trazo blanco/cian),
+     para que AZUL no se confunda con NEGRO. */
+  --mapa-bg: #0D2B52;                         /* = --bp-bg */
+  --mapa-grid: rgba(42, 92, 154, 0.85);       /* ≈ --bp-grid-major */
+  --mapa-wall: #F0F7FF;                       /* = --bp-wall */
   --mapa-wall-thick: 3;
-  --mapa-door: #60a5fa;
-  --mapa-text: #93c5fd;
-  --mapa-text-room: #60a5fa;
-  --mapa-contour: #1e40af;
-  --mapa-zone-fill: rgba(59, 130, 246, 0.06);
-  --mapa-zone-stroke: rgba(59, 130, 246, 0.3);
-  --mapa-rack-fill: rgba(59, 130, 246, 0.15);
-  --mapa-rack-stroke: rgba(59, 130, 246, 0.35);
-  --mapa-eq-shadow: rgba(0, 0, 0, 0.5);
-  --mapa-eq-extrusion: rgba(0, 0, 0, 0.35);
-  --mapa-scale-line: #3b82f6;
-  --mapa-north: #3b82f6;
+  --mapa-door: #A8CCF0;                       /* = --bp-line-sec */
+  --mapa-text: #99C0E6;                       /* = --bp-text-muted */
+  --mapa-text-room: #F8FBFF;                  /* = --bp-text */
+  --mapa-contour: #F0F7FF;
+  --mapa-zone-fill: rgba(168, 204, 240, 0.05);
+  --mapa-zone-stroke: rgba(168, 204, 240, 0.40);
+  --mapa-rack-fill: #0A2242;                  /* = --bp-surface */
+  --mapa-rack-stroke: rgba(168, 204, 240, 0.55);
+  --mapa-eq-shadow: rgba(6, 22, 43, 0.60);    /* = --bp-iso-shadow */
+  --mapa-eq-extrusion: rgba(6, 22, 43, 0.55);
+  --mapa-scale-line: #F0F7FF;
+  --mapa-north: #F0F7FF;
+  --mapa-novedad: #60A5FA;                    /* = --st-azul-novedad: se separa del fondo azul */
 }
 
 [data-piel="blanco"] {
@@ -73,7 +76,7 @@
   touch-action: none;
   user-select: none;
   overflow: hidden;
-  background: var(--mapa-bg, #0a1628);
+  background: var(--mapa-bg, #0D2B52);
 }
 
 .fb-mapa-wrap svg {
@@ -126,6 +129,11 @@
   text-anchor: middle;
   letter-spacing: 0.5px;
   text-transform: uppercase;
+  /* Halo del color de fondo: la retícula y los arcos de puerta no ensucian el rótulo. */
+  paint-order: stroke;
+  stroke: var(--mapa-bg, #0D2B52);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -136,6 +144,10 @@
   stroke: var(--mapa-zone-stroke, rgba(59, 130, 246, 0.3));
   stroke-width: 1;
   cursor: pointer;
+}
+
+.mapa-zone-novedad {
+  stroke-width: 1.5;
 }
 
 .mapa-zone:focus-visible {
@@ -204,8 +216,9 @@
 }
 
 /* Indicador de novedad */
-.mapa-eq-novedad {
-  fill: #3b82f6;
+.mapa-eq-novedad,
+.mapa-zone-novedad {
+  fill: var(--mapa-novedad, #3b82f6);
   stroke: #fff;
   stroke-width: 2;
 }
@@ -264,7 +277,7 @@
   padding: 6px 10px;
   font-size: 13px;
   color: var(--text2, #c9b8bc);
-  background: var(--mapa-bg, #0a1628);
+  background: var(--mapa-bg, #0D2B52);
   border-top: 1px solid var(--mapa-zone-stroke, rgba(59, 130, 246, 0.3));
 }
 

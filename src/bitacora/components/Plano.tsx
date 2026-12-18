@@ -188,7 +188,7 @@ export function Plano() {
         </defs>
         <g transform={`translate(${v.tx} ${v.ty}) scale(${s})`}>
           {/* Fondo */}
-          <rect x={CONTORNO.x - 6} y={CONTORNO.y - 6} width={CONTORNO.w + 12} height={CONTORNO.h + 12} rx={8} fill="var(--mapa-bg, #0a1628)" />
+          <rect x={CONTORNO.x - 6} y={CONTORNO.y - 6} width={CONTORNO.w + 12} height={CONTORNO.h + 12} rx={8} fill="var(--mapa-bg, #0D2B52)" />
 
           {/* Retícula */}
           <g className="mapa-grid">
@@ -211,9 +211,9 @@ export function Plano() {
             const len = d.w;
             const arcR = len * 0.4;
             const arcPath = isH
-              ? d.arcDir === 'down'
-                ? `M ${d.x} ${d.y} A ${arcR} ${arcR} 0 0 1 ${d.x + len} ${d.y}`
-                : `M ${d.x} ${d.y} A ${arcR} ${arcR} 0 0 0 ${d.x + len} ${d.y}`
+              ? d.arcDir === 'down' // de izquierda a derecha con y hacia abajo: sweep 0 abomba hacia abajo
+                ? `M ${d.x} ${d.y} A ${arcR} ${arcR} 0 0 0 ${d.x + len} ${d.y}`
+                : `M ${d.x} ${d.y} A ${arcR} ${arcR} 0 0 1 ${d.x + len} ${d.y}`
               : d.arcDir === 'right'
                 ? `M ${d.x} ${d.y} A ${arcR} ${arcR} 0 0 1 ${d.x} ${d.y + len}`
                 : `M ${d.x} ${d.y} A ${arcR} ${arcR} 0 0 0 ${d.x} ${d.y + len}`;
@@ -224,11 +224,6 @@ export function Plano() {
               </g>
             );
           })}
-
-          {/* Rótulos de cuarto */}
-          {ROTULOS.map((r, i) => (
-            <text key={i} className="mapa-room-label" x={r.x} y={r.y}>{r.text}</text>
-          ))}
 
           {/* Norte y escala */}
           <g transform={`translate(${CONTORNO.x + CONTORNO.w - 30}, ${CONTORNO.y + 25})`}>
@@ -250,7 +245,7 @@ export function Plano() {
                 onKeyDown={(e) => e.key === 'Enter' && zoomToZone(z)}>
                 <rect className="mapa-zone" x={z.x} y={z.y} width={z.w} height={z.h} rx={3}
                   style={st.color !== 'gris' ? { stroke: FILL[st.color], strokeWidth: 2 } : undefined} />
-                {st.novedad && <circle cx={z.x + z.w - 12} cy={z.y + 12} r={5} fill={AZUL} stroke="#fff" strokeWidth={1.5} />}
+                {st.novedad && <circle className="mapa-zone-novedad" cx={z.x + z.w - 12} cy={z.y + 12} r={5} />}
               </g>
             );
           })}
@@ -262,6 +257,14 @@ export function Plano() {
               <text className="mapa-rack-label" x={r.x + r.w / 2} y={r.y + r.h / 2}>{r.nombre}</text>
             </g>
           ))}
+
+          {/* Rótulos de cuarto: van en la banda de título libre de cada zona (f301.ts), encima de zonas y
+              racks y sin capturar toques (el toque sigue llegando a la zona). */}
+          <g pointerEvents="none">
+            {ROTULOS.map((r, i) => (
+              <text key={i} className="mapa-room-label" x={r.x} y={r.y}>{r.text}</text>
+            ))}
+          </g>
 
           {/* Equipos 2.5D */}
           {EQUIPOS.map((e) => {
@@ -303,7 +306,7 @@ export function Leyenda() {
       {(['gris', 'amarillo', 'verde', 'rojo'] as Color[]).map((c) => (
         <span key={c}><i style={{ background: FILL[c] }} />{COLOR_TXT[c]}</span>
       ))}
-      <span><i className="fb-dot" style={{ background: AZUL }} />Novedad hoy</span>
+      <span><i className="fb-dot" style={{ background: `var(--mapa-novedad, ${AZUL})` }} />Novedad hoy</span>
     </div>
   );
 }
