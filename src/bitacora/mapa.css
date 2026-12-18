@@ -298,3 +298,12 @@
   border-radius: 50%;
   border: 2px solid #fff;
 }
+
+/* Piel BLANCO: la leyenda heredaba --text2 (rosa pálido, pensado para fondo oscuro) sobre la
+   franja clara → ilegible. Tinta oscura del plano (#1F2937 sobre #F8FAFC ≈ 14:1, AA/AAA). */
+[data-piel="blanco"] .fb-mapa-leyenda {
+  color: #1F2937;
+}
+[data-piel="blanco"] .fb-mapa-leyenda i.fb-dot {
+  border-color: #1F2937;
+}

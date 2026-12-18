@@ -641,3 +641,80 @@
   scrollbar-width: thin;
   scrollbar-color: var(--bp-line-sec) var(--bp-surface);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PIEL BLANCO — tarjetas de paso como papel impreso (contraste AA)
+   La base de styles.css pinta .fb-paso con --surface (casi negro) y la piel
+   blanco pone el texto en tinta oscura → ilegible. Aquí la tarjeta pasa a
+   papel claro con tinta oscura. Solo afecta [data-piel='blanco'].
+   ═══════════════════════════════════════════════════════════════════════════ */
+[data-piel='blanco'] .fb-paso {
+  background: #FFFFFF;
+  color: var(--bp-text);                       /* #111827 sobre #FFF ≈ 17:1 */
+  border: 1.5px solid var(--bp-line-sec);
+  border-radius: 2px;
+  padding: 0.6rem;
+  box-shadow: 2px 2px 0 var(--bp-iso-shadow);
+}
+[data-piel='blanco'] .fb-paso:last-child {
+  border-bottom: 1.5px solid var(--bp-line-sec);
+}
+[data-piel='blanco'] .fb-paso.hecho {
+  border-color: var(--st-verde-stroke);
+  opacity: 1;
+}
+[data-piel='blanco'] .fb-paso.siguiente {
+  border: 2px solid var(--st-amarillo-stroke);
+}
+[data-piel='blanco'] .fb-paso:last-child.siguiente {
+  border-bottom: 2px solid var(--st-amarillo-stroke);
+}
+[data-piel='blanco'] .fb-paso.bloqueado {
+  opacity: 1;                                  /* la opacidad bajaba el gris a < 4.5:1 */
+  background: var(--bp-bg);
+  border-style: dashed;
+  border-color: var(--st-gris-stroke);
+}
+[data-piel='blanco'] .fb-accion {
+  color: var(--bp-text);
+}
+[data-piel='blanco'] .fb-esperado {
+  color: #374151;                              /* ≈ 10:1 sobre blanco */
+}
+[data-piel='blanco'] .fb-marca {
+  color: var(--st-verde-stroke);               /* #15803D ≈ 5:1 */
+}
+[data-piel='blanco'] .fb-paso-num {
+  color: var(--bp-text);
+  background: #FFFFFF;
+}
+[data-piel='blanco'] .fb-paso.bloqueado .fb-paso-num {
+  color: #475569;
+}
+[data-piel='blanco'] .fb-paso-tags .tag {
+  background: #FFFFFF;
+  color: var(--bp-text);
+  border-color: var(--bp-line-sec);
+}
+[data-piel='blanco'] .fb-paso-tags .tag.h0 {
+  background: #E2E8F0;
+  color: #1E293B;
+  border-color: #475569;
+}
+[data-piel='blanco'] .fb-paso-tags .tag.hold {
+  background: var(--st-amarillo-fill);
+  color: #1A1D21;
+  border-color: var(--st-amarillo-stroke);
+}
+[data-piel='blanco'] .fb-hold {
+  color: #1A1D21;
+}
+[data-piel='blanco'] .fb-paso .fb-hecho:disabled {
+  background: #E5E7EB;
+  color: #374151;
+  border: 1.5px dashed var(--st-gris-stroke);
+  opacity: 1;
+}
+[data-piel='blanco'] .fb-paso .fb-btn-link {
+  color: #B91C1C;                              /* el rosa #ff8fab no llega a AA en claro */
+}
