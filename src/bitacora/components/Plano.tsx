@@ -6,14 +6,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CONTORNO, EDIFICIO, EQUIPOS, PAREDES, PUERTAS, RACKS, ROTULOS, ZONAS } from '../../data/f301';
 import { equipmentStatus, zoneStatus, type Color } from '../core/status';
 import { useFb } from '../store';
+import { EquipoDibujo } from './EquipoDibujo';
 import '../mapa.css';
 
 export const FILL: Record<Color, string> = { gris: '#5b5f66', amarillo: '#f5a524', verde: '#2fbf71', rojo: '#ff4d4d' };
-const INK: Record<Color, string> = { gris: '#f7f2f3', amarillo: '#1a0a10', verde: '#06210f', rojo: '#1a0a10' };
 export const COLOR_TXT: Record<Color, string> = { gris: 'Sin empezar', amarillo: 'En proceso', verde: 'Listo', rojo: 'Problema abierto' };
 const AZUL = '#3b82f6';
 const PAD = 12;
 const EXTRUSION = 4;
+/** Ancho aproximado de un texto en unidades del plano (fuente de la app ≈ 0.6 em por carácter). */
+const textW = (t: string, size: number) => t.length * size * 0.62;
+/** Busway elevado A/B sobre el bloque de racks (lámina fila-racks). */
+const BUSWAY = { x1: 92, x2: 278, ys: [469, 473] };
+const RACK_CELDAS = 6;
 
 interface View { tx: number; ty: number; k: number }
 
@@ -250,13 +255,40 @@ export function Plano() {
             );
           })}
 
-          {/* Racks decorativos */}
-          {RACKS.map((r) => (
-            <g key={r.key} pointerEvents="none">
-              <rect className="mapa-rack" x={r.x} y={r.y} width={r.w} height={r.h} rx={2} />
-              <text className="mapa-rack-label" x={r.x + r.w / 2} y={r.y + r.h / 2}>{r.nombre}</text>
-            </g>
-          ))}
+          {/* Racks decorativos: 6 gabinetes por fila con frente perforado (pasillo frío) + busway A/B elevado */}
+          <g pointerEvents="none">
+            {BUSWAY.ys.map((y) => (
+              <line key={y} className="mapa-busway" x1={BUSWAY.x1} y1={y} x2={BUSWAY.x2} y2={y} />
+            ))}
+            {Array.from({ length: RACK_CELDAS }, (_, i) => {
+              const cw = (BUSWAY.x2 - BUSWAY.x1) / RACK_CELDAS;
+              const cx = BUSWAY.x1 + cw * i + cw / 2;
+              return BUSWAY.ys.map((y) => <rect key={`${i}-${y}`} className="mapa-tapoff" x={cx - 2} y={y - 1.2} width={4} height={2.4} />);
+            })}
+            <text className="mapa-busway-txt" x={282} y={470.4}>BUSWAY A</text>
+            <text className="mapa-busway-txt" x={282} y={475.4}>BUSWAY B</text>
+          </g>
+          {RACKS.map((r) => {
+            const cw = r.w / RACK_CELDAS;
+            return (
+              <g key={r.key} pointerEvents="none">
+                {Array.from({ length: RACK_CELDAS }, (_, i) => {
+                  const x = r.x + i * cw + 0.6;
+                  const w = cw - 1.2;
+                  return (
+                    <g key={i}>
+                      <rect className="mapa-rack" x={x} y={r.y} width={w} height={r.h} rx={1} />
+                      <rect className="mapa-rack-perf" x={x + 1.5} y={r.y + r.h - 6.5} width={w - 3} height={5} />
+                      {Array.from({ length: Math.floor((w - 4) / 3.2) }, (_, k) => (
+                        <circle key={k} className="mapa-rack-dot" cx={x + 3.2 + k * 3.2} cy={r.y + r.h - 4} r={0.65} />
+                      ))}
+                    </g>
+                  );
+                })}
+                <text className="mapa-rack-label" x={r.x + r.w / 2} y={r.y + (r.h - 6.5) / 2}>{r.nombre}</text>
+              </g>
+            );
+          })}
 
           {/* Rótulos de cuarto: van en la banda de título libre de cada zona (f301.ts), encima de zonas y
               racks y sin capturar toques (el toque sigue llegando a la zona). */}
@@ -266,30 +298,51 @@ export function Plano() {
             ))}
           </g>
 
-          {/* Equipos 2.5D */}
+          {/* Equipos 2.5D con su dibujo en planta. El ESTADO es el marco/halo, nunca un relleno que tape el dibujo. */}
           {EQUIPOS.map((e) => {
             const st = eqSt[e.key]!;
-            const fill = FILL[st.color];
-            const ink = INK[st.color];
-            const sub = st.color === 'rojo' ? '⚠' : st.runEstado === 'abortada' ? 'ABT' : st.progreso && st.runEstado === 'abierta' ? `${st.progreso.marcados.length}/${st.progreso.total}` : st.color === 'verde' ? '✓' : '';
-            const isNarrow = e.w < 80;
-            const fontSize = isNarrow ? 10 : 13;
+            const stroke = FILL[st.color];
+            const cp = st.cablesProgreso;
+            const sub = cp
+              ? st.color === 'rojo' ? '⚠' : st.color === 'verde' ? '✓' : st.color === 'amarillo' ? `${cp.marcados}/${cp.total}` : ''
+              : st.color === 'rojo' ? '⚠' : st.runEstado === 'abortada' ? 'ABT' : st.progreso && st.runEstado === 'abierta' ? `${st.progreso.marcados.length}/${st.progreso.total}` : st.color === 'verde' ? '✓' : '';
+            const FS = 7.5, SFS = 6.5, PH = 13;
+            const lw = textW(e.corto, FS) + 8;
+            const sw = sub ? textW(sub, SFS) + 6 : 0;
+            const gap = sub ? 2 : 0;
+            const px = e.x + (e.w - lw - gap - sw) / 2;
+            const py = e.y + e.h - PH - 2;
             return (
-              <g key={e.key} data-eq={e.key} data-color={st.color} data-novedad={st.novedad ? '1' : '0'} className="mapa-eq" role="button" tabIndex={0}
-                aria-label={`${e.corto}: ${COLOR_TXT[st.color]}${st.novedad ? ', con novedades hoy' : ''}`}
+              <g key={e.key} data-eq={e.key} data-color={st.color} data-novedad={st.novedad ? '1' : '0'} className="mapa-eq fb-eq" role="button" tabIndex={0}
+                aria-label={`${e.corto}: ${COLOR_TXT[st.color]}${sub && sub !== '✓' && sub !== '⚠' ? ` (${sub})` : ''}${st.novedad ? ', con novedades hoy' : ''}`}
                 onKeyDown={(ev) => ev.key === 'Enter' && open({ kind: 'equipo', key: e.key })}>
                 {/* Sombra proyectada */}
                 <rect className="mapa-eq-shadow" x={e.x + EXTRUSION} y={e.y + EXTRUSION} width={e.w} height={e.h} rx={4} />
                 {/* Extrusión lateral (efecto 2.5D) */}
                 <polygon className="mapa-eq-extrusion" points={`${e.x + e.w},${e.y} ${e.x + e.w + EXTRUSION},${e.y + EXTRUSION} ${e.x + e.w + EXTRUSION},${e.y + e.h + EXTRUSION} ${e.x + e.w},${e.y + e.h}`} />
                 <polygon className="mapa-eq-extrusion" points={`${e.x},${e.y + e.h} ${e.x + EXTRUSION},${e.y + e.h + EXTRUSION} ${e.x + e.w + EXTRUSION},${e.y + e.h + EXTRUSION} ${e.x + e.w},${e.y + e.h}`} />
-                {/* Superficie superior */}
-                <rect className="mapa-eq-top" x={e.x} y={e.y} width={e.w} height={e.h} rx={4} fill={fill} />
-                {/* Texto */}
-                <text className="mapa-eq-name" x={e.x + e.w / 2} y={e.y + e.h / 2 - (sub ? 4 : 0)} fontSize={fontSize} fill={ink}>{e.corto}</text>
-                {sub && <text className="mapa-eq-sub" x={e.x + e.w / 2} y={e.y + e.h / 2 + 10} fill={ink}>{sub}</text>}
+                {/* Fondo de la tapa (piel) */}
+                <rect className="mapa-eq-top" x={e.x} y={e.y} width={e.w} height={e.h} rx={4} />
+                {/* Halo + marco de estado */}
+                <rect className="mapa-eq-halo" x={e.x} y={e.y} width={e.w} height={e.h} rx={6} style={{ stroke }} />
+                <rect className="mapa-eq-marco" x={e.x} y={e.y} width={e.w} height={e.h} rx={5} style={{ stroke }} />
+                {/* Dibujo interior en planta */}
+                <g transform={`translate(${e.x} ${e.y})`}>
+                  <EquipoDibujo dibujo={e.dibujo} w={e.w} h={e.h} />
+                </g>
+                {/* Rótulo: pastilla inferior + avance junto a ella */}
+                <rect className="mapa-eq-pill" x={px} y={py} width={lw} height={PH} rx={3} />
+                <text className="mapa-eq-name" x={px + lw / 2} y={py + PH / 2 + 0.5} fontSize={FS}>{e.corto}</text>
+                {sub && (
+                  <g className="mapa-eq-subg">
+                    <rect className="mapa-eq-pill" x={px + lw + gap} y={py + 1} width={sw} height={PH - 2} rx={3} style={{ stroke }} />
+                    <text className="mapa-eq-sub" x={px + lw + gap + sw / 2} y={py + PH / 2 + 0.5} fontSize={SFS}>{sub}</text>
+                  </g>
+                )}
                 {/* Indicador de novedad */}
-                {st.novedad && <circle className="mapa-eq-novedad" cx={e.x + e.w - 8} cy={e.y + 8} r={5} />}
+                {st.novedad && <circle className="mapa-eq-novedad fb-novedad" cx={e.x + e.w - 8} cy={e.y + 8} r={5} />}
+                {/* Área tocable completa (el e2e mide rect.fb-hit) */}
+                <rect className="fb-hit" x={e.x} y={e.y} width={e.w} height={e.h} rx={4} fill="transparent" />
               </g>
             );
           })}
@@ -304,9 +357,10 @@ export function Leyenda() {
   return (
     <div className="fb-mapa-leyenda" aria-label="Leyenda de colores">
       {(['gris', 'amarillo', 'verde', 'rojo'] as Color[]).map((c) => (
-        <span key={c}><i style={{ background: FILL[c] }} />{COLOR_TXT[c]}</span>
+        <span key={c}><i className="fb-leyenda-marco" style={{ borderColor: FILL[c] }} />{COLOR_TXT[c]}</span>
       ))}
       <span><i className="fb-dot" style={{ background: `var(--mapa-novedad, ${AZUL})` }} />Novedad hoy</span>
+      <span className="fb-leyenda-nota">El estado es el marco del equipo</span>
     </div>
   );
 }
