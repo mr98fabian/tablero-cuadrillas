@@ -146,3 +146,36 @@ h2, h3, h4 { margin: 0.4em 0; }
 .fb-aviso { font-size: 14px; color: #ffd98a; margin: 0; }
 .fb-toast { pointer-events: none; position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 40; background: #f7f2f3; color: #1a0a10; font-weight: 700; border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 .fb-revocada { padding: 24px; display: flex; flex-direction: column; gap: 12px; min-height: 100dvh; justify-content: center; }
+
+/* ── Frente interactivo del RPP (nivel 2): cables tocables con guantes ── */
+.fb-frente { display: flex; flex-direction: column; gap: 10px; }
+.fb-frente-avance { display: flex; flex-direction: column; gap: 4px; }
+.fb-frente-sub { margin: 0; font-weight: 700; font-size: 15px; text-align: center; }
+.fb-frente-svg { width: 100%; height: auto; display: block; background: var(--bp-bg, #0D2B52); border: 1.5px solid var(--bp-line-sec, #A8CCF0); font-family: 'Archivo Variable', system-ui, sans-serif; user-select: none; }
+.fb-frente-cable, .fb-frente-hit { cursor: pointer; outline: none; }
+.fb-frente-hit:focus-visible circle:first-child { stroke: #ffd166; stroke-width: 2.5; }
+.fb-cables { display: flex; flex-direction: column; gap: 6px; }
+.fb-cables h3 { font-size: 15px; letter-spacing: 0.04em; }
+.fb-cable { display: flex; flex-direction: column; gap: 6px; border: 1.5px solid var(--bp-line-sec, var(--line)); background: var(--bp-surface, var(--surface)); padding: 4px; }
+.fb-cable-listo { border-color: var(--st-verde-stroke, var(--ok)); }
+.fb-cable-siguiente { border: 2.5px solid var(--st-amarillo-stroke, #ffd166); }
+.fb-cable-problema { border: 2.5px solid var(--st-rojo-stroke, var(--crit)); }
+.fb-cable-fila { display: flex; gap: 6px; align-items: stretch; }
+.fb-cable-main { flex: 1; min-width: 0; min-height: var(--tap); display: flex; align-items: center; gap: 10px; text-align: left; background: transparent; border: 0; padding: 4px 6px; color: var(--bp-text, var(--text)); }
+.fb-cable-badge { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 16px; border: 2px dashed var(--st-gris-stroke, var(--gris)); color: var(--bp-text-muted, var(--text2)); }
+.fb-cable-listo .fb-cable-badge { border: 2.5px solid var(--st-verde-stroke, var(--ok)); background: var(--st-verde-fill, transparent); color: var(--st-verde-stroke, var(--ok)); font-size: 20px; }
+.fb-cable-siguiente .fb-cable-badge { border: 2.5px solid var(--st-amarillo-stroke, #ffd166); background: var(--st-amarillo-fill, transparent); color: var(--bp-text, var(--text)); box-shadow: 0 0 0 3px var(--st-amarillo-stroke, #ffd166); }
+.fb-cable-problema .fb-cable-badge { border: 2.5px solid var(--st-rojo-stroke, var(--crit)); background: var(--st-rojo-fill, transparent); color: var(--st-rojo-stroke, var(--crit)); }
+.fb-cable-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.fb-cable-cod { font-weight: 900; font-size: 17px; display: inline-flex; align-items: center; gap: 6px; }
+.fb-cable-tono { display: inline-block; width: 22px; height: 6px; border-radius: 3px; }
+.fb-cable-nom { font-size: 14px; color: var(--bp-text-muted, var(--text2)); }
+.fb-cable-dest { font-size: 13px; color: var(--bp-text, var(--text)); }
+.fb-cable-marca { font-size: 12px; color: var(--st-verde-stroke, var(--ok)); }
+.fb-cable-sig { flex: none; font-size: 11px; font-weight: 900; letter-spacing: 0.05em; color: var(--st-amarillo-stroke, #ffd166); }
+.fb-cable-acc { flex: none; min-width: var(--tap); min-height: var(--tap); border-radius: 2px; border: 1.5px solid var(--bp-line-sec, var(--line)); background: transparent; color: var(--bp-text, var(--text)); font-size: 20px; }
+.fb-cable-acc-warn { color: var(--st-rojo-stroke, var(--crit)); }
+.fb-cable-form { display: flex; gap: 6px; padding: 0 4px 4px; }
+.fb-cable-form .fb-input { flex: 1; min-width: 0; }
+.fb-cable-form .fb-btn { flex: none; }
+.fb-cable-prob { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; font-weight: 700; color: var(--st-rojo-stroke, var(--crit)); }

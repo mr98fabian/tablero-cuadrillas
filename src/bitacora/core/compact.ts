@@ -2,9 +2,11 @@
  * Cierre de turno: compactación DETERMINISTA por plantillas (DISENO §4.4). Funciona offline,
  * no inventa nada y no borra nada: cada línea enlaza a su registro crudo (ref). Función pura.
  */
+import { CABLE_SEQ_KEY, CABLES_NOMBRE, CABLES_POR_EQUIPO } from '../../data/cables-f301';
 import { etiquetaLugar, EQUIPO_POR_KEY, ZONAS } from '../../data/f301';
 import { SECUENCIA_POR_KEY } from '../../data/secuencias-f301';
 import type { EntryRow } from '../shared/protocol';
+import { cableProgress, cableSubtotales } from './cables';
 import { byTime, type Dataset } from './model';
 import { latestRun, runProgress, runState } from './sequence';
 import { ideaEstado, problemOpen } from './status';
@@ -82,8 +84,22 @@ export function buildSummary(input: { day: string; data: Dataset; byName: string
   for (const k of eqKeys) {
     const run = latestRun(d.runs, k)!;
     const seq = SECUENCIA_POR_KEY[run.sequence_key];
-    if (!seq) continue;
     const marks = d.marks.filter((m) => m.run_id === run.id);
+    if (!seq) {
+      // Checklist de cables (RPP): marca fuera de orden; las completadas ya salen en «1)» por su entrada automática.
+      const cables = CABLE_SEQ_KEY[k] === run.sequence_key ? CABLES_POR_EQUIPO[EQUIPO_POR_KEY[k]?.cables ?? k] : undefined;
+      if (!cables) continue;
+      const p = cableProgress(cables, marks);
+      if (p.completa) continue;
+      const sub = cableSubtotales(cables, p);
+      const cod = cables.find((c) => c.orden === p.siguiente)?.codigo ?? String(p.siguiente);
+      pendientes.push({
+        texto: `${etiquetaLugar(null, k)} — ${CABLES_NOMBRE}: entrada ${sub.entrada.hechos}/${sub.entrada.total}, salidas ${sub.salida.hechos}/${sub.salida.total} (a mitad)`,
+        runId: run.id,
+        seguir: `Seguir ${EQUIPO_POR_KEY[k]?.corto ?? k} desde el cable ${cod}`,
+      });
+      continue;
+    }
     const est = runState(seq, run, marks, d.events);
     if (est === 'completada') continue;
     const p = runProgress(seq, marks);

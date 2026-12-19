@@ -77,6 +77,12 @@
   user-select: none;
   overflow: hidden;
   background: var(--mapa-bg, #0D2B52);
+  /* Cámara libre como la del organigrama: el lienzo se agarra y se arrastra. */
+  cursor: grab;
+}
+
+.fb-mapa-wrap.fb-panning {
+  cursor: grabbing;
 }
 
 .fb-mapa-wrap svg {
@@ -164,10 +170,14 @@
 
 .mapa-rack-label {
   font-size: 7px;
-  font-weight: 600;
-  fill: var(--mapa-text, #93c5fd);
+  font-weight: 700;
+  fill: var(--mapa-text-room, #93c5fd);
   text-anchor: middle;
   dominant-baseline: central;
+  paint-order: stroke;
+  stroke: var(--mapa-bg, #0D2B52);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -178,9 +188,9 @@
   outline: none;
 }
 
-.mapa-eq:focus-visible .mapa-eq-top {
-  stroke: #ffd166;
-  stroke-width: 3;
+.mapa-eq:focus-visible .mapa-eq-marco {
+  stroke: #ffd166 !important;
+  stroke-width: 3.5;
 }
 
 /* Sombra proyectada */
@@ -193,26 +203,120 @@
   fill: var(--mapa-eq-extrusion, rgba(0, 0, 0, 0.35));
 }
 
-/* Superficie superior del equipo (toma el color de estado) */
+/* Tapa del equipo: fondo de la piel (el estado ya NO rellena: va en el marco/halo) */
 .mapa-eq-top {
-  stroke: rgba(0, 0, 0, 0.3);
-  stroke-width: 1;
+  fill: var(--mapa-rack-fill, #0A2242);
+  stroke: none;
 }
 
-/* Texto del equipo */
+/* Halo + marco de estado (el color llega inline: FILL[color]) */
+.mapa-eq-halo {
+  fill: none;
+  stroke-width: 7;
+  opacity: 0.22;
+}
+.mapa-eq-marco {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+/* Rótulo del equipo: pastilla inferior con el tag y, junto, el avance */
+.mapa-eq-pill {
+  fill: var(--mapa-bg, #0D2B52);
+  fill-opacity: 0.88;
+  stroke: none;
+  stroke-width: 1.2;
+  pointer-events: none;
+}
 .mapa-eq-name {
   font-weight: 800;
+  fill: var(--mapa-text-room, #F8FBFF);
+  text-anchor: middle;
+  dominant-baseline: central;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+}
+.mapa-eq-sub {
+  font-weight: 800;
+  fill: var(--mapa-text-room, #F8FBFF);
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
 }
 
-.mapa-eq-sub {
-  font-size: 9px;
-  font-weight: 600;
+/* Área tocable: transparente, cubre todo el equipo */
+.fb-hit {
+  stroke: none;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   DIBUJO EN PLANTA DE CADA EQUIPO (EquipoDibujo.tsx) — trazo de la piel, sin estado
+   ══════════════════════════════════════════════════════════════════════════════ */
+.mapa-dib {
+  fill: none;
+  stroke: var(--mapa-wall, #F0F7FF);
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+}
+.mapa-dib.mapa-dib-fill {
+  fill: var(--mapa-rack-fill, #0A2242);
+}
+.mapa-dib-sec {
+  fill: none;
+  stroke: var(--mapa-door, #A8CCF0);
+  stroke-width: 0.6;
+}
+.mapa-dib-hatch {
+  fill: none;
+  stroke: var(--mapa-door, #A8CCF0);
+  stroke-width: 0.45;
+  opacity: 0.55;
+}
+.mapa-dib-snake {
+  fill: none;
+  stroke: var(--mapa-door, #A8CCF0);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+.mapa-dib-hub {
+  fill: var(--mapa-wall, #F0F7FF);
+}
+.mapa-dib-txt {
+  font-size: 6px;
+  font-weight: 700;
+  fill: var(--mapa-text, #99C0E6);
   text-anchor: middle;
+  letter-spacing: 0.2px;
+}
+
+/* Busway A/B elevado (línea discontinua = sobre el plano) con tap-off por rack */
+.mapa-busway {
+  stroke: var(--mapa-door, #A8CCF0);
+  stroke-width: 0.9;
+  stroke-dasharray: 4 2;
+}
+.mapa-tapoff {
+  fill: var(--mapa-rack-fill, #0A2242);
+  stroke: var(--mapa-door, #A8CCF0);
+  stroke-width: 0.5;
+}
+.mapa-busway-txt {
+  font-size: 4.2px;
+  font-weight: 700;
+  fill: var(--mapa-text, #99C0E6);
   dominant-baseline: central;
-  pointer-events: none;
+}
+
+/* Frente perforado de cada rack (hacia el pasillo frío) */
+.mapa-rack-perf {
+  fill: none;
+  stroke: var(--mapa-rack-stroke, rgba(168, 204, 240, 0.55));
+  stroke-width: 0.4;
+}
+.mapa-rack-dot {
+  fill: var(--mapa-door, #A8CCF0);
+  opacity: 0.7;
 }
 
 /* Indicador de novedad */
@@ -252,10 +356,33 @@
 /* ══════════════════════════════════════════════════════════════════════════════
    CONTROLES
    ══════════════════════════════════════════════════════════════════════════════ */
-.fb-mapa-ver-todo {
+/* Barra de cámara (equivalente a .zoom-ctl del organigrama): siempre visible, abajo a la
+   derecha, al alcance del pulgar; cada botón ≥ 44 px. */
+.fb-mapa-ctl {
   position: absolute;
   right: 10px;
   bottom: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  z-index: 5;
+}
+
+.fb-mapa-zoom {
+  width: 44px;
+  min-height: 44px;
+  border-radius: 22px;
+  background: var(--surface2, #261820);
+  border: 1px solid var(--line, #4a2f3a);
+  color: var(--text, #f7f2f3);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fb-mapa-ver-todo {
   min-height: 44px;
   padding: 0 14px;
   border-radius: 22px;
@@ -297,6 +424,17 @@
 .fb-mapa-leyenda i.fb-dot {
   border-radius: 50%;
   border: 2px solid #fff;
+}
+
+/* El estado es el MARCO: la leyenda muestra marcos, no bloques rellenos */
+.fb-mapa-leyenda i.fb-leyenda-marco {
+  background: transparent;
+  border: 3px solid;
+  border-radius: 4px;
+}
+.fb-mapa-leyenda .fb-leyenda-nota {
+  font-style: italic;
+  opacity: 0.9;
 }
 
 /* Piel BLANCO: la leyenda heredaba --text2 (rosa pálido, pensado para fondo oscuro) sobre la

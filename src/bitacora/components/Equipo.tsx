@@ -9,6 +9,7 @@ import { equipmentStatus, problemOpen, zoneStatus } from '../core/status';
 import type { EntryType } from '../shared/protocol';
 import { useFb } from '../store';
 import { EntryCard } from './Bitacora';
+import { FrenteRpp } from './FrenteRpp';
 import { COLOR_TXT, FILL } from './Plano';
 
 export function Hoja({ title, children, onClose, sub }: { title: string; sub?: React.ReactNode; children: React.ReactNode; onClose: () => void }) {
@@ -69,7 +70,9 @@ export function EquipoSheet({ k }: { k: string }) {
         </section>
       )}
 
-      {seq && (
+      {eq.cables && <FrenteRpp k={k} />}
+
+      {!eq.cables && seq && (
         <section className="fb-seq" aria-label={seq.nombre}>
           <h3>{seq.nombre} <small>rev. {seq.revision}</small></h3>
           <p className="fb-aviso-mini">Plantilla genérica de práctica. El trabajo real sigue el MOP oficial del sitio.</p>
