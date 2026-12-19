@@ -5,6 +5,13 @@
  * orden = nº de cable). Edificio y equipo FICTICIOS: el trabajo real sigue el MOP oficial del sitio.
  *
  * Orden sugerido (NOTA-FRENTE-RPP §2): abrazaderas → tierras → neutro → fases por fase completa → whips.
+ *
+ * Alimentación REAL del RPP (corrección de campo de Fabian, 2026-12-19): de cada flex de
+ * entrada salen 3 conductores de colores DISTINTOS (1 marrón + 1 naranja + 1 amarillo) y cada
+ * color se separa hacia su borne de fase. El número del código de fase ES el flex de origen:
+ * A-2 = el marrón que viene del flex 2, B-1 = el naranja del flex 1, etc. La identidad de cada
+ * cable (orden + código) NO cambió con la corrección — solo su nombre y su dibujo — así que las
+ * marcas append-only ya guardadas siguen cuadrando cable a cable.
  */
 
 export interface CableDef {
@@ -34,15 +41,15 @@ const RPP_A3: CableDef[] = [
   c(6, 'N-1', 'Neutro 1 · por atrás', 'neutro'),
   c(7, 'N-2', 'Neutro 2 · por atrás', 'neutro'),
   c(8, 'N-3', 'Neutro 3 · por atrás', 'neutro'),
-  c(9, 'A-1', 'Fase A · 500 kcmil', 'marron'),
-  c(10, 'A-2', 'Fase A · 500 kcmil', 'marron'),
-  c(11, 'A-3', 'Fase A · 500 kcmil', 'marron'),
-  c(12, 'B-1', 'Fase B · 500 kcmil', 'naranja'),
-  c(13, 'B-2', 'Fase B · 500 kcmil', 'naranja'),
-  c(14, 'B-3', 'Fase B · 500 kcmil', 'naranja'),
-  c(15, 'C-1', 'Fase C · 500 kcmil', 'amarillo'),
-  c(16, 'C-2', 'Fase C · 500 kcmil', 'amarillo'),
-  c(17, 'C-3', 'Fase C · 500 kcmil', 'amarillo'),
+  c(9, 'A-1', 'Flex 1 · Fase A · 500 kcmil', 'marron'),
+  c(10, 'A-2', 'Flex 2 · Fase A · 500 kcmil', 'marron'),
+  c(11, 'A-3', 'Flex 3 · Fase A · 500 kcmil', 'marron'),
+  c(12, 'B-1', 'Flex 1 · Fase B · 500 kcmil', 'naranja'),
+  c(13, 'B-2', 'Flex 2 · Fase B · 500 kcmil', 'naranja'),
+  c(14, 'B-3', 'Flex 3 · Fase B · 500 kcmil', 'naranja'),
+  c(15, 'C-1', 'Flex 1 · Fase C · 500 kcmil', 'amarillo'),
+  c(16, 'C-2', 'Flex 2 · Fase C · 500 kcmil', 'amarillo'),
+  c(17, 'C-3', 'Flex 3 · Fase C · 500 kcmil', 'amarillo'),
   c(18, 'W-1', 'Whip a rack (breaker + flex)', 'whip'),
   c(19, 'W-2', 'Whip a rack (breaker + flex)', 'whip'),
   c(20, 'W-3', 'Whip a rack (breaker + flex)', 'whip'),

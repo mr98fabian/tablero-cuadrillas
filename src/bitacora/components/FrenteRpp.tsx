@@ -117,15 +117,24 @@ function geometria(cables: CableDef[], p: CableProgreso): Geo[] {
       <Conductor d={`M${n.hx} ${PLATE + 22}C${n.hx} ${n.ly},${NEUTRO_BAR.x + 26} ${n.ly},${NEUTRO_BAR.x + NEUTRO_BAR.w} ${n.ly}`} color={COND.neutro!} w={3.6} dash="5 3" />
     </g>
   ), { x: NEUTRO_BAR.x + NEUTRO_BAR.w + 11, y: n.ly }));
-  // Fases: 3 conductores por fase al borne A/B/C del interruptor principal
-  (['A', 'B', 'C'] as const).forEach((fase, fi) => {
-    const cx = FLEX[fi]!;
-    [-1, 0, 1].forEach((k, j) => {
-      const x0 = cx + k * 7, x1 = cx + k * 15;
-      const cable = by.get(`${fase}-${j + 1}`);
-      add(`${fase}-${j + 1}`, () => (
-        <Conductor d={`M${x0} ${PLATE + 4}C${x0} ${PLATE + 54},${x1} ${LAND - 60},${x1} ${LAND - 2}`} color={COND[cable?.tono ?? 'neutro']!} />
-      ), { x: x1, y: k === 0 ? LAND - 16 : LAND - 38 });
+  // Fases (corrección de campo 2026-12-19): de CADA flex salen 3 conductores de colores
+  // DISTINTOS — marrón, naranja y amarillo juntos en el mismo flex — y cada color se separa
+  // hacia su borne: el marrón de los 3 flex llega a A, el naranja a B y el amarillo a C.
+  // Dentro del flex los colores salen en orden A/B/C (izq.→der.); en cada borne los conductores
+  // aterrizan en orden de flex (flex 1 → borne izquierdo, 2 → centro, 3 → derecho), así los
+  // cables del mismo color nunca se cruzan entre sí y el fan-out se lee siguiendo el color.
+  const SALIDA_FLEX = [
+    { fase: 'A', tono: 'marron', dx: -6 },
+    { fase: 'B', tono: 'naranja', dx: 0 },
+    { fase: 'C', tono: 'amarillo', dx: 6 },
+  ] as const;
+  FLEX.forEach((cxFlex, fi) => {
+    SALIDA_FLEX.forEach(({ fase, tono, dx }, pi) => {
+      const x0 = cxFlex + dx;
+      const x1 = FLEX[pi]! + (fi - 1) * 15;
+      add(`${fase}-${fi + 1}`, () => (
+        <Conductor d={`M${x0} ${PLATE + 4}C${x0} ${PLATE + 54},${x1} ${LAND - 60},${x1} ${LAND - 2}`} color={COND[tono]!} />
+      ), { x: x1, y: fi === 1 ? LAND - 16 : LAND - 38 });
     });
   });
   // Whips de salida: stub delgado en la placa + su breaker en el panel de circuitos

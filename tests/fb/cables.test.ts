@@ -49,6 +49,22 @@ describe('catálogo de cables del RPP-A3', () => {
     expect(CABLES.filter((c) => c.grupo === 'salida')).toHaveLength(6);
     expect(CABLES.map((c) => c.codigo).join(' ')).toBe('F-1 F-2 F-3 T-1 T-2 N-1 N-2 N-3 A-1 A-2 A-3 B-1 B-2 B-3 C-1 C-2 C-3 W-1 W-2 W-3 W-4 W-5 W-6');
   });
+  it('fases: el número del código es el flex de origen y cada flex aporta un conductor por fase', () => {
+    // Corrección de campo 2026-12-19: de cada flex salen marrón+naranja+amarillo (uno por fase),
+    // NO 3 del mismo color. A-2 = marrón del flex 2; el tono lo manda la fase, no el flex.
+    const fases = CABLES.filter((c) => /^[ABC]-/.test(c.codigo));
+    expect(fases).toHaveLength(9);
+    const tonoPorFase = { A: 'marron', B: 'naranja', C: 'amarillo' } as const;
+    for (const c of fases) {
+      const [fase, n] = c.codigo.split('-') as ['A' | 'B' | 'C', string];
+      expect(c.tono).toBe(tonoPorFase[fase]);
+      expect(c.nombre).toContain(`Flex ${n} · Fase ${fase}`);
+    }
+    // Cada flex (1..3) aparece exactamente una vez por fase: 3 marrones a A, uno por flex.
+    for (const fase of ['A', 'B', 'C'] as const) {
+      expect(fases.filter((c) => c.codigo.startsWith(`${fase}-`)).map((c) => c.codigo)).toEqual([`${fase}-1`, `${fase}-2`, `${fase}-3`]);
+    }
+  });
   it('el RPP-A3 existe en el Data Hall, apunta a su checklist y la key cumple el patrón del servidor', () => {
     const eq = EQUIPO_POR_KEY[RPP]!;
     expect(eq.zone).toBe('datahall');
