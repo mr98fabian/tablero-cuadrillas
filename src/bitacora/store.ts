@@ -3,8 +3,9 @@
  * Toda escritura va primero a IndexedDB (repo) y luego se intenta sincronizar sin bloquear la UI.
  */
 import { create } from 'zustand';
-import { CABLE_SEQ_KEY, CABLES_NOMBRE, CABLES_POR_EQUIPO, CABLES_REVISION } from '../data/cables-f301';
+import { CABLES_REVISION } from '../data/cables-f301';
 import { EQUIPO_POR_KEY } from '../data/f301';
+import { checklistDe, nombreDe, seqKeyDe } from '../data/frentes-f301';
 import { SECUENCIA_POR_KEY } from '../data/secuencias-f301';
 import { cableProgress } from './core/cables';
 import { buildSummary } from './core/compact';
@@ -250,7 +251,8 @@ export const useFb = create<State>((set, get) => {
     },
 
     async startCableRun(equipmentKey) {
-      const seqKey = CABLE_SEQ_KEY[equipmentKey];
+      // Corrida de checklist: cables del RPP (`cables-rpp-a3`) o frente del equipo (`frente-<equipo>`).
+      const seqKey = seqKeyDe(equipmentKey);
       if (!seqKey) return;
       const t = nowIso();
       await safeWrite(() => repo.add('runs', {
@@ -264,7 +266,7 @@ export const useFb = create<State>((set, get) => {
       const run = data.runs.find((r) => r.id === runId);
       if (!run) return;
       const eq = EQUIPO_POR_KEY[run.equipment_key];
-      const cables = CABLES_POR_EQUIPO[eq?.cables ?? ''];
+      const cables = seqKeyDe(run.equipment_key) === run.sequence_key ? checklistDe(run.equipment_key) : undefined;
       if (!cables || !cables.some((c) => c.orden === orden)) return;
       const p = cableProgress(cables, data.marks.filter((m) => m.run_id === runId));
       if (p.completa) return; // corrida cerrada: para corregir, se empieza una corrida nueva
@@ -279,10 +281,10 @@ export const useFb = create<State>((set, get) => {
       if (after.completa) {
         await safeWrite(() => repo.add('events', { id: newId(), created_at: nowIso(), entidad: 'corrida', target_id: runId, evento: 'corrida_completada', nota: null, ...base() }));
         await safeWrite(() => repo.addEntry({
-          id: newId(), created_at: nowIso(), tipo: 'hecho', texto: `Secuencia completada: ${eq?.corto ?? run.equipment_key} — ${CABLES_NOMBRE}`,
+          id: newId(), created_at: nowIso(), tipo: 'hecho', texto: `Secuencia completada: ${eq?.corto ?? run.equipment_key} — ${nombreDe(run.equipment_key)}`,
           transcripcion: null, chips: [], zone_key: eq?.zone ?? null, equipment_key: run.equipment_key, run_id: runId, auto: true, client_day: dayOf(), ...base(),
         }));
-        set({ toast: `✅ ${eq?.corto ?? run.equipment_key} listo — cables completos` });
+        set({ toast: `✅ ${eq?.corto ?? run.equipment_key} listo — ${eq?.cables ? 'cables completos' : `${nombreDe(run.equipment_key)} ${after.total}/${after.total}`}` });
       }
     },
 

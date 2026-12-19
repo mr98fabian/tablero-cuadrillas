@@ -1,14 +1,15 @@
-/** Panel de equipo con su secuencia en modo MOP estricto (DISENO §4.2) y panel de zona. */
+/** Panel de equipo: frente 2D (RPP o equipo) + su secuencia en modo MOP estricto (DISENO §4.2), y panel de zona. */
 import { useState } from 'react';
 import { EQUIPO_POR_KEY, EQUIPOS, ZONA_POR_KEY, type ZoneKey } from '../../data/f301';
 import { SECUENCIA_POR_KEY } from '../../data/secuencias-f301';
 import { hora } from '../core/compact';
 import { byTime } from '../core/model';
-import { canUnmark, latestRun, runProgress, runState } from '../core/sequence';
+import { canUnmark, latestRunDe, runProgress, runState } from '../core/sequence';
 import { equipmentStatus, problemOpen, zoneStatus } from '../core/status';
 import type { EntryType } from '../shared/protocol';
 import { useFb } from '../store';
 import { EntryCard } from './Bitacora';
+import { FrenteEquipo } from './FrenteEquipo';
 import { FrenteRpp } from './FrenteRpp';
 import { COLOR_TXT, FILL } from './Plano';
 
@@ -35,7 +36,8 @@ export function EquipoSheet({ k }: { k: string }) {
   const close = () => s.open(null);
 
   const seq = eq.secuencia ? SECUENCIA_POR_KEY[eq.secuencia] : undefined;
-  const run = seq ? latestRun(s.data.runs, k) : undefined;
+  // Solo la corrida de ESTA vía (secuencia MOP): nunca la del frente del mismo equipo.
+  const run = seq ? latestRunDe(s.data.runs, k, seq.key) : undefined;
   const marks = run ? s.data.marks.filter((m) => m.run_id === run.id) : [];
   const prog = seq ? runProgress(seq, marks) : undefined;
   const estado = seq && run ? runState(seq, run, marks, s.data.events) : undefined;
@@ -65,14 +67,16 @@ export function EquipoSheet({ k }: { k: string }) {
 
       {eq.via && (
         <section className="fb-card">
-          <p>Este banco se energiza <b>dentro de la secuencia de {EQUIPO_POR_KEY[eq.via]!.corto}</b>; su color sigue a esa corrida.</p>
+          <p>Este banco se energiza <b>dentro de la secuencia de {EQUIPO_POR_KEY[eq.via]!.corto}</b>; su color combina esa corrida con su propio frente (interconexiones).</p>
           <button className="fb-btn" onClick={() => s.open({ kind: 'equipo', key: eq.via! })}>Abrir {EQUIPO_POR_KEY[eq.via]!.corto}</button>
         </section>
       )}
 
       {eq.cables && <FrenteRpp k={k} />}
 
-      {!eq.cables && seq && (
+      {eq.frente && <FrenteEquipo k={k} />}
+
+      {seq && (
         <section className="fb-seq" aria-label={seq.nombre}>
           <h3>{seq.nombre} <small>rev. {seq.revision}</small></h3>
           <p className="fb-aviso-mini">Plantilla genérica de práctica. El trabajo real sigue el MOP oficial del sitio.</p>

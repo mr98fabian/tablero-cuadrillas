@@ -2,14 +2,15 @@
  * Color de estado del plano, DERIVADO de los datos (nunca pintado a mano). DISENO §3 + investigación C8:
  *  rojo = problema abierto (se apaga con el evento «problema_resuelto») > amarillo = secuencia en proceso
  *  > verde = secuencia completada > gris = sin actividad. El azul es un INDICADOR aparte (novedad del día).
+ *  Equipos con DOS vías (frente + secuencia): verde solo si TODAS están completas (ver colorDeVias).
  */
-import { CABLES_POR_EQUIPO } from '../../data/cables-f301';
 import { EQUIPO_POR_KEY, EQUIPOS, type ZoneKey } from '../../data/f301';
+import { checklistDe, seqKeyDe } from '../../data/frentes-f301';
 import { SECUENCIA_POR_KEY } from '../../data/secuencias-f301';
 import type { EntryRow, EventRow } from '../shared/protocol';
 import { cableProgress } from './cables';
 import { byTime, type Dataset } from './model';
-import { latestRun, runProgress, runState, type Progreso, type RunEstado } from './sequence';
+import { latestRunDe, runProgress, runState, type Progreso, type RunEstado } from './sequence';
 
 export type Color = 'gris' | 'amarillo' | 'verde' | 'rojo';
 const RANK: Record<Color, number> = { gris: 0, verde: 1, amarillo: 2, rojo: 3 };
@@ -44,8 +45,21 @@ export interface EquipoEstado {
   runId?: string;
   runEstado?: RunEstado;
   progreso?: Progreso;
-  /** Equipos con checklist de cables (RPP): cables vigentes / total. */
+  /** Equipos con checklist (cables del RPP o frente del equipo) con corrida: ítems vigentes / total. */
   cablesProgreso?: { marcados: number; total: number };
+}
+
+/** Estado de UNA vía de trabajo del equipo (checklist o secuencia). */
+export interface ViaEstado { empezada: boolean; completa: boolean }
+
+/**
+ * Color base (sin problemas) combinando las vías EXISTENTES del equipo:
+ * ninguna empezada → gris; todas completas → verde; si no → amarillo.
+ * Con una sola vía equivale exactamente a la regla previa (completa → verde, empezada → amarillo, nada → gris).
+ */
+export function colorDeVias(vias: ViaEstado[]): Color {
+  if (!vias.some((v) => v.empezada)) return 'gris';
+  return vias.every((v) => v.completa) ? 'verde' : 'amarillo';
 }
 
 export function equipmentStatus(key: string, d: Dataset, today: string): EquipoEstado {
@@ -56,27 +70,35 @@ export function equipmentStatus(key: string, d: Dataset, today: string): EquipoE
   const cut = lastSummaryAt(d, today);
   const novedad = d.entries.some((e) => e.equipment_key === key && isNew(e, today, cut));
 
-  let base: Color = 'gris';
+  const vias: ViaEstado[] = [];
   let out: Partial<EquipoEstado> = {};
-  if (eq?.cables) {
-    // Checklist de cables: completa → verde; corrida abierta o con marcas → amarillo; nada → gris.
-    const cables = CABLES_POR_EQUIPO[eq.cables] ?? [];
-    const run = latestRun(d.runs, key);
+  // Vía checklist (cables del RPP o frente del equipo): marca fuera de orden; completa → lista.
+  const items = checklistDe(key);
+  const ckKey = seqKeyDe(key);
+  if (items && ckKey) {
+    const run = latestRunDe(d.runs, key, ckKey);
     if (run) {
-      const p = cableProgress(cables, d.marks.filter((m) => m.run_id === run.id));
-      base = p.completa ? 'verde' : 'amarillo';
+      const p = cableProgress(items, d.marks.filter((m) => m.run_id === run.id));
+      vias.push({ empezada: true, completa: p.completa });
       out = { runId: run.id, cablesProgreso: { marcados: p.marcados.length, total: p.total } };
+    } else {
+      vias.push({ empezada: false, completa: false });
     }
-  } else if (seqKey) {
+  }
+  // Vía secuencia MOP (las baterías siguen la corrida de su UPS dueño, `via`).
+  if (seqKey) {
     const seq = SECUENCIA_POR_KEY[seqKey]!;
-    const run = latestRun(d.runs, seqOwner);
+    const run = latestRunDe(d.runs, seqOwner, seqKey);
     if (run) {
       const marks = d.marks.filter((m) => m.run_id === run.id);
       const est = runState(seq, run, marks, d.events);
-      base = est === 'completada' ? 'verde' : 'amarillo';
-      out = { runId: run.id, runEstado: est, progreso: runProgress(seq, marks) };
+      vias.push({ empezada: true, completa: est === 'completada' });
+      out = { ...out, runId: run.id, runEstado: est, progreso: runProgress(seq, marks) };
+    } else {
+      vias.push({ empezada: false, completa: false });
     }
   }
+  const base = colorDeVias(vias);
   return { color: abiertos > 0 ? 'rojo' : base, novedad, problemasAbiertos: abiertos, ...out };
 }
 

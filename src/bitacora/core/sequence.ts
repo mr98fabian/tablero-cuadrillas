@@ -45,7 +45,15 @@ export function runState(seq: Secuencia, run: RunRow, marks: MarkRow[], events: 
   return p.completa ? 'completada' : 'abierta';
 }
 
-/** Última corrida (por started_at) de un equipo. */
+/**
+ * Última corrida (por started_at) de un equipo en UNA vía concreta (sequence_key). Un equipo puede tener
+ * dos vías (secuencia MOP y frente): cada una toma SOLO sus corridas, para no cruzar progresos.
+ */
+export function latestRunDe<T extends RunRow>(runs: T[], equipmentKey: string, sequenceKey: string): T | undefined {
+  return runs.filter((r) => r.equipment_key === equipmentKey && r.sequence_key === sequenceKey).sort(byTime((x) => x.started_at)).at(-1);
+}
+
+/** Última corrida (por started_at) de un equipo, de cualquier vía (equipos de una sola vía, p. ej. el RPP). */
 export function latestRun<T extends RunRow>(runs: T[], equipmentKey: string): T | undefined {
   return runs.filter((r) => r.equipment_key === equipmentKey).sort(byTime((x) => x.started_at)).at(-1);
 }

@@ -167,6 +167,11 @@ test('ciclo completo en modo avión → sync sin duplicados → 2.º dispositivo
     await p.getByTestId(`hecho-${o}`).tap(); // marcar = 1 toque
     if (o < 10) await expect(p.getByText(`Paso ${o} de 10`)).toBeVisible();
   }
+  // PDU-1 tiene DOS vías (secuencia + frente 2D): con la secuencia sola sigue «En proceso»; listo = ambas completas.
+  await expect(p.getByTestId('estado-equipo')).toContainText('En proceso');
+  await p.getByTestId('frente-empezar').tap();
+  for (const c of ['IN', 'XFMR', 'BRK-P', 'MAIN-A', 'A-1', 'A-2', 'A-3', 'MAIN-B', 'B-1', 'B-2', 'B-3']) await p.getByTestId(`frente-item-${c}`).tap();
+  await expect(p.getByTestId('frente-subtotales')).toContainText('Alimentación 3/3 · Paneles A/B 8/8');
   await expect(p.getByTestId('estado-equipo')).toContainText('Listo');
   await shot(p, '01-pdu1-secuencia-completa');
   await cerrarHoja(p);

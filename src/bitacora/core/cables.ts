@@ -19,7 +19,8 @@ export interface CableProgreso {
   completa: boolean;
 }
 
-export function cableProgress(cables: CableDef[], marks: MarkRow[]): CableProgreso {
+/** Genérico sobre cualquier ítem con `orden` (cables del RPP o ítems de los frentes de equipo). */
+export function cableProgress(cables: readonly { orden: number }[], marks: MarkRow[]): CableProgreso {
   const validos = new Set(cables.map((c) => c.orden));
   const vigentes = new Map<number, MarkRow>();
   for (const m of [...marks].sort(byTime((x) => x.created_at))) {
@@ -39,6 +40,18 @@ export function cableSubtotales(cables: CableDef[], p: CableProgreso) {
     return { hechos: cs.filter((c) => p.porOrden.has(c.orden)).length, total: cs.length };
   };
   return { entrada: de('entrada'), salida: de('salida') };
+}
+
+/** Subtotales GENÉRICOS por grupo, en el orden de `grupos` (frentes de equipo y RPP). */
+export function subtotalesPorGrupo(
+  items: readonly { orden: number; grupo: string }[],
+  p: CableProgreso,
+  grupos: readonly { key: string; etiqueta: string; corto: string }[],
+) {
+  return grupos.map((g) => {
+    const cs = items.filter((c) => c.grupo === g.key);
+    return { ...g, hechos: cs.filter((c) => p.porOrden.has(c.orden)).length, total: cs.length };
+  });
 }
 
 /** Problema ABIERTO más reciente de cada cable (por chip «Cable <codigo>») de un equipo. */
