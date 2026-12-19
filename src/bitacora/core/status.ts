@@ -3,9 +3,11 @@
  *  rojo = problema abierto (se apaga con el evento «problema_resuelto») > amarillo = secuencia en proceso
  *  > verde = secuencia completada > gris = sin actividad. El azul es un INDICADOR aparte (novedad del día).
  */
+import { CABLES_POR_EQUIPO } from '../../data/cables-f301';
 import { EQUIPO_POR_KEY, EQUIPOS, type ZoneKey } from '../../data/f301';
 import { SECUENCIA_POR_KEY } from '../../data/secuencias-f301';
 import type { EntryRow, EventRow } from '../shared/protocol';
+import { cableProgress } from './cables';
 import { byTime, type Dataset } from './model';
 import { latestRun, runProgress, runState, type Progreso, type RunEstado } from './sequence';
 
@@ -42,6 +44,8 @@ export interface EquipoEstado {
   runId?: string;
   runEstado?: RunEstado;
   progreso?: Progreso;
+  /** Equipos con checklist de cables (RPP): cables vigentes / total. */
+  cablesProgreso?: { marcados: number; total: number };
 }
 
 export function equipmentStatus(key: string, d: Dataset, today: string): EquipoEstado {
@@ -54,7 +58,16 @@ export function equipmentStatus(key: string, d: Dataset, today: string): EquipoE
 
   let base: Color = 'gris';
   let out: Partial<EquipoEstado> = {};
-  if (seqKey) {
+  if (eq?.cables) {
+    // Checklist de cables: completa → verde; corrida abierta o con marcas → amarillo; nada → gris.
+    const cables = CABLES_POR_EQUIPO[eq.cables] ?? [];
+    const run = latestRun(d.runs, key);
+    if (run) {
+      const p = cableProgress(cables, d.marks.filter((m) => m.run_id === run.id));
+      base = p.completa ? 'verde' : 'amarillo';
+      out = { runId: run.id, cablesProgreso: { marcados: p.marcados.length, total: p.total } };
+    }
+  } else if (seqKey) {
     const seq = SECUENCIA_POR_KEY[seqKey]!;
     const run = latestRun(d.runs, seqOwner);
     if (run) {

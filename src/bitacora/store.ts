@@ -3,8 +3,10 @@
  * Toda escritura va primero a IndexedDB (repo) y luego se intenta sincronizar sin bloquear la UI.
  */
 import { create } from 'zustand';
+import { CABLE_SEQ_KEY, CABLES_NOMBRE, CABLES_POR_EQUIPO, CABLES_REVISION } from '../data/cables-f301';
 import { EQUIPO_POR_KEY } from '../data/f301';
 import { SECUENCIA_POR_KEY } from '../data/secuencias-f301';
+import { cableProgress } from './core/cables';
 import { buildSummary } from './core/compact';
 import { dayOf, emptyDataset, newId, type Dataset, type OutboxItem } from './core/model';
 import { latestRun, runProgress } from './core/sequence';
@@ -45,6 +47,8 @@ interface State {
   revoked: null | { wiped: boolean; pending: number };
   storage: { persisted: boolean | null; usage: number | null; quota: number | null };
   updateReady: null | (() => void);
+  /** Destino de cada whip según el panel schedule (captura única, local al dispositivo). Clave `${equipo}:${orden}`. */
+  circuitos: Record<string, string>;
 
   init(): Promise<void>;
   reload(): Promise<void>;
@@ -57,6 +61,9 @@ interface State {
   markStep(runId: string, orden: number, nota: string | null): Promise<void>;
   unmarkStep(runId: string, orden: number): Promise<void>;
   abortRun(runId: string): Promise<void>;
+  startCableRun(equipmentKey: string): Promise<void>;
+  toggleCable(runId: string, orden: number): Promise<void>;
+  setCircuito(equipmentKey: string, orden: number, texto: string): Promise<void>;
   event(entidad: 'problema' | 'idea' | 'corrida', target: string, evento: Evento): Promise<void>;
   closeShift(): Promise<string>;
   syncNow(reason: string): Promise<DrainResult | null>;
@@ -130,12 +137,14 @@ export const useFb = create<State>((set, get) => {
     revoked: null,
     storage: { persisted: null, usage: null, quota: null },
     updateReady: null,
+    circuitos: {},
 
     async init() {
-      const [byName, deviceName, lastSync] = await Promise.all([
+      const [byName, deviceName, lastSync, circuitos] = await Promise.all([
         repo.getMeta<string>('byName'), repo.getMeta<string>('deviceName'), repo.getMeta<string>('lastSync'),
+        repo.getMeta<Record<string, string>>('circuitos'),
       ]);
-      set({ byName: byName ?? '', deviceName: deviceName ?? '', lastSync: lastSync ?? null });
+      set({ byName: byName ?? '', deviceName: deviceName ?? '', lastSync: lastSync ?? null, circuitos: circuitos ?? {} });
       await get().reload();
       set({ ready: true });
       if (navigator.storage?.persist) {
@@ -238,6 +247,52 @@ export const useFb = create<State>((set, get) => {
         id: newId(), created_at: nowIso(), tipo: 'problema', texto: `Secuencia ABORTADA: ${eq?.corto} — ${seq.nombre} con ${p.marcados.length} de ${p.total} pasos`,
         transcripcion: null, chips: ['Abortada'], zone_key: eq?.zone ?? null, equipment_key: run.equipment_key, run_id: runId, auto: true, client_day: dayOf(), ...base(),
       }));
+    },
+
+    async startCableRun(equipmentKey) {
+      const seqKey = CABLE_SEQ_KEY[equipmentKey];
+      if (!seqKey) return;
+      const t = nowIso();
+      await safeWrite(() => repo.add('runs', {
+        id: newId(), sequence_key: seqKey, equipment_key: equipmentKey, revision: CABLES_REVISION, started_at: t,
+        lead_name: get().byName || null, finished_at: null, device_name: get().deviceName || null, created_at: t,
+      }));
+    },
+
+    async toggleCable(runId, orden) {
+      const { data } = get();
+      const run = data.runs.find((r) => r.id === runId);
+      if (!run) return;
+      const eq = EQUIPO_POR_KEY[run.equipment_key];
+      const cables = CABLES_POR_EQUIPO[eq?.cables ?? ''];
+      if (!cables || !cables.some((c) => c.orden === orden)) return;
+      const p = cableProgress(cables, data.marks.filter((m) => m.run_id === runId));
+      if (p.completa) return; // corrida cerrada: para corregir, se empieza una corrida nueva
+      const desmarcar = p.porOrden.has(orden);
+      const t = nowIso();
+      await safeWrite(() => repo.add('marks', {
+        id: newId(), run_id: runId, sequence_key: run.sequence_key, revision: run.revision, orden, accion: desmarcar ? 'desmarcar' : 'marcar',
+        done_at: t, nota: desmarcar ? 'Desmarcado (corrección)' : null, created_at: t, ...base(),
+      }));
+      if (desmarcar) return;
+      const after = cableProgress(cables, get().data.marks.filter((m) => m.run_id === runId));
+      if (after.completa) {
+        await safeWrite(() => repo.add('events', { id: newId(), created_at: nowIso(), entidad: 'corrida', target_id: runId, evento: 'corrida_completada', nota: null, ...base() }));
+        await safeWrite(() => repo.addEntry({
+          id: newId(), created_at: nowIso(), tipo: 'hecho', texto: `Secuencia completada: ${eq?.corto ?? run.equipment_key} — ${CABLES_NOMBRE}`,
+          transcripcion: null, chips: [], zone_key: eq?.zone ?? null, equipment_key: run.equipment_key, run_id: runId, auto: true, client_day: dayOf(), ...base(),
+        }));
+        set({ toast: `✅ ${eq?.corto ?? run.equipment_key} listo — cables completos` });
+      }
+    },
+
+    async setCircuito(equipmentKey, orden, texto) {
+      const k = `${equipmentKey}:${orden}`;
+      const next = { ...get().circuitos };
+      const v = texto.trim().slice(0, 80);
+      if (v) next[k] = v; else delete next[k];
+      set({ circuitos: next });
+      await repo.setMeta('circuitos', next);
     },
 
     async event(entidad, target, evento) {

@@ -3,7 +3,7 @@
  * Nombres, cantidades y distribución INVENTADOS: ningún dato de un sitio, equipo, circuito o persona real.
  * Archivo de datos editable: cambiar textos o coordenadas aquí NO requiere tocar componentes.
  *
- * Geometría: unidades del viewBox del plano (ancho 370, alto 964). El plano se dibuja en VERTICAL
+ * Geometría: unidades del viewBox del plano (ancho 370, alto 1028). El plano se dibuja en VERTICAL
  * para que, a 390 px de ancho y zoom inicial, cada equipo tocable mida ≥ 56 px (C12).
  */
 
@@ -23,8 +23,14 @@ export interface Equipment {
   x: number; y: number; w: number; h: number;
   secuencia: string | null;
   via?: string;
+  /** Dibujo en planta (prototipo cenital): geometría interior en src/bitacora/components/EquipoDibujo.tsx. */
+  dibujo: Dibujo;
+  /** Key en CABLES_POR_EQUIPO (src/data/cables-f301.ts): el equipo se trabaja como checklist de cables. */
+  cables?: string;
   queHace: string;
 }
+
+export type Dibujo = 'swgr' | 'ups' | 'bat' | 'pdu' | 'cdu' | 'rpp' | 'bombas' | 'tablero';
 
 export interface Wall {
   x1: number; y1: number;
@@ -46,14 +52,14 @@ export interface RoomLabel {
 export const EDIFICIO = {
   nombre: 'F-301',
   descripcion: 'Data center ficticio de una planta — plano de práctica',
-  viewBox: { w: 370, h: 964 },
+  viewBox: { w: 370, h: 1028 },
 };
 
 /* ══════════════════════════════════════════════════════════════════════════════
    ARQUITECTURA: contorno, paredes y puertas
    ══════════════════════════════════════════════════════════════════════════════ */
 
-export const CONTORNO = { x: 8, y: 8, w: 354, h: 948, rx: 4 };
+export const CONTORNO = { x: 8, y: 8, w: 354, h: 1012, rx: 4 };
 
 /*
  * Cada zona reserva una BANDA DE TÍTULO libre (~20 u) arriba: el rótulo nunca queda bajo un equipo
@@ -70,8 +76,8 @@ export const PAREDES: Wall[] = [
   { x1: 155, y1: 444, x2: 215, y2: 444 },
   { x1: 275, y1: 444, x2: 362, y2: 444 },
   // Separación Data Hall / Mecánico
-  { x1: 8, y1: 804, x2: 272, y2: 804 },
-  { x1: 348, y1: 804, x2: 362, y2: 804 },
+  { x1: 8, y1: 868, x2: 272, y2: 868 },
+  { x1: 348, y1: 868, x2: 362, y2: 868 },
 ];
 
 export const PUERTAS: Door[] = [
@@ -81,7 +87,7 @@ export const PUERTAS: Door[] = [
   { x: 95, y: 444, w: 60, dir: 'h', arcDir: 'up' },
   { x: 215, y: 444, w: 60, dir: 'h', arcDir: 'up' },
   // Puerta al Mecánico (lado derecho, fuera del eje del rótulo)
-  { x: 272, y: 804, w: 76, dir: 'h', arcDir: 'down' },
+  { x: 272, y: 868, w: 76, dir: 'h', arcDir: 'down' },
 ];
 
 /** Línea base del rótulo = borde superior de la zona + 16 (banda libre hasta +24). */
@@ -90,7 +96,7 @@ export const ROTULOS: RoomLabel[] = [
   { text: 'UPS / BATERÍAS', x: 185, y: 132 },
   { text: 'GALERÍA ELÉCTRICA', x: 185, y: 324 },
   { text: 'DATA HALL', x: 185, y: 466 },
-  { text: 'MECÁNICO', x: 185, y: 824 },
+  { text: 'MECÁNICO', x: 185, y: 888 },
 ];
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -101,8 +107,8 @@ export const ZONAS: Zone[] = [
   { key: 'swgr', nombre: 'Cuarto de Switchgear', x: 12, y: 12, w: 346, h: 96 },
   { key: 'ups', nombre: 'Cuarto UPS y Baterías', x: 12, y: 116, w: 346, h: 184 },
   { key: 'galeria', nombre: 'Galería Eléctrica', x: 12, y: 308, w: 346, h: 132 },
-  { key: 'datahall', nombre: 'Sala de Datos (Data Hall)', x: 12, y: 448, w: 346, h: 352 },
-  { key: 'mecanico', nombre: 'Cuarto Mecánico', x: 12, y: 808, w: 346, h: 140 },
+  { key: 'datahall', nombre: 'Sala de Datos (Data Hall)', x: 12, y: 448, w: 346, h: 416 },
+  { key: 'mecanico', nombre: 'Cuarto Mecánico', x: 12, y: 872, w: 346, h: 140 },
 ];
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -120,60 +126,65 @@ export const ZONAS: Zone[] = [
 export const EQUIPOS: Equipment[] = [
   // Switchgear
   { key: 'swgr-a', nombre: 'Switchgear A', corto: 'SWGR-A', zone: 'swgr',
-    x: 18, y: 36, w: 150, h: 64, secuencia: 'energ-swgr',
+    x: 18, y: 36, w: 150, h: 64, secuencia: 'energ-swgr', dibujo: 'swgr',
     queHace: 'Tablero principal de media/baja tensión del lado A (ficticio). Recibe la potencia de utility o del generador y la reparte con sus breakers hacia los UPS.' },
   { key: 'swgr-b', nombre: 'Switchgear B', corto: 'SWGR-B', zone: 'swgr',
-    x: 202, y: 36, w: 150, h: 64, secuencia: 'energ-swgr',
+    x: 202, y: 36, w: 150, h: 64, secuencia: 'energ-swgr', dibujo: 'swgr',
     queHace: 'Igual que el A pero del lado B: la otra mitad de la redundancia. Si el A se cae, el B carga la sala.' },
 
   // UPS y Baterías (cada uno con altura ≥ 56)
   { key: 'ups-a', nombre: 'UPS A', corto: 'UPS-A', zone: 'ups',
-    x: 18, y: 140, w: 150, h: 70, secuencia: 'energ-ups',
+    x: 18, y: 140, w: 150, h: 70, secuencia: 'energ-ups', dibujo: 'ups',
     queHace: 'Fuente ininterrumpida: convierte AC→DC→AC limpia y, si se va la luz, jala de las baterías unos minutos mientras entra el generador.' },
   { key: 'bat-a', nombre: 'Banco de Baterías A', corto: 'BAT-A', zone: 'ups',
-    x: 18, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-a',
+    x: 18, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-a', dibujo: 'bat',
     queHace: 'Las baterías que respaldan al UPS-A. Se energizan dentro de la secuencia del UPS-A.' },
   { key: 'ups-b', nombre: 'UPS B', corto: 'UPS-B', zone: 'ups',
-    x: 202, y: 140, w: 150, h: 70, secuencia: 'energ-ups',
+    x: 202, y: 140, w: 150, h: 70, secuencia: 'energ-ups', dibujo: 'ups',
     queHace: 'UPS del lado B. Misma chamba que el A: limpia la potencia y aguanta con baterías mientras entra el generador.' },
   { key: 'bat-b', nombre: 'Banco de Baterías B', corto: 'BAT-B', zone: 'ups',
-    x: 202, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-b',
+    x: 202, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-b', dibujo: 'bat',
     queHace: 'Baterías del UPS-B. Su color sigue a la secuencia de UPS-B.' },
 
   // Galería Eléctrica — PDUs alineados
   { key: 'pdu-1', nombre: 'PDU 1', corto: 'PDU-1', zone: 'galeria',
-    x: 18, y: 350, w: 72, h: 80, secuencia: 'energ-pdu',
+    x: 18, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
     queHace: 'Unidad de distribución: baja la potencia del UPS a los circuitos que van a las filas de racks.' },
   { key: 'pdu-2', nombre: 'PDU 2', corto: 'PDU-2', zone: 'galeria',
-    x: 102, y: 350, w: 72, h: 80, secuencia: 'energ-pdu',
+    x: 102, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
     queHace: 'PDU del lado B para las mismas filas (alimentación redundante A/B a cada rack).' },
   { key: 'pdu-3', nombre: 'PDU 3', corto: 'PDU-3', zone: 'galeria',
-    x: 196, y: 350, w: 72, h: 80, secuencia: 'energ-pdu',
+    x: 196, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
     queHace: 'PDU del lado A para la segunda mitad de la sala.' },
   { key: 'pdu-4', nombre: 'PDU 4', corto: 'PDU-4', zone: 'galeria',
-    x: 280, y: 350, w: 72, h: 80, secuencia: 'energ-pdu',
+    x: 280, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
     queHace: 'PDU del lado B para la segunda mitad de la sala.' },
 
   // Data Hall — CDUs en las paredes laterales
   { key: 'cdu-1', nombre: 'CDU 1', corto: 'CDU-1', zone: 'datahall',
-    x: 18, y: 484, w: 56, h: 100, secuencia: 'energ-cdu',
+    x: 18, y: 484, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
     queHace: 'Coolant Distribution Unit: mueve el líquido de enfriamiento directo al chip.' },
   { key: 'cdu-2', nombre: 'CDU 2', corto: 'CDU-2', zone: 'datahall',
-    x: 18, y: 624, w: 56, h: 100, secuencia: 'energ-cdu',
+    x: 18, y: 624, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
     queHace: 'Segunda unidad de distribución de refrigerante del muro izquierdo.' },
   { key: 'cdu-3', nombre: 'CDU 3', corto: 'CDU-3', zone: 'datahall',
-    x: 296, y: 484, w: 56, h: 100, secuencia: 'energ-cdu',
+    x: 296, y: 484, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
     queHace: 'Unidad de distribución de refrigerante del muro derecho.' },
   { key: 'cdu-4', nombre: 'CDU 4', corto: 'CDU-4', zone: 'datahall',
-    x: 296, y: 624, w: 56, h: 100, secuencia: 'energ-cdu',
+    x: 296, y: 624, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
     queHace: 'Segunda unidad de distribución de refrigerante del muro derecho.' },
+
+  // Data Hall — RPP bajo las filas de racks (frente interactivo de cables, nivel 2)
+  { key: 'rpp-a3', nombre: 'RPP A3', corto: 'RPP-A3', zone: 'datahall',
+    x: 110, y: 796, w: 150, h: 56, secuencia: null, cables: 'rpp-a3', dibujo: 'rpp',
+    queHace: 'Remote Power Panel (genérico, ficticio): recibe la potencia que viene del PDU/UPS y la reparte en circuitos (whips) hacia las filas de racks. En su frente se conectan los 23 cables de la lista: abrazaderas, tierras, neutros, fases y whips.' },
 
   // Mecánico
   { key: 'bombas-cdu', nombre: 'Bombas CDU', corto: 'BOMBAS', zone: 'mecanico',
-    x: 18, y: 844, w: 150, h: 80, secuencia: null,
+    x: 18, y: 908, w: 150, h: 80, secuencia: null, dibujo: 'bombas',
     queHace: 'Bombas del circuito secundario que alimentan a las CDU. Sin secuencia propia en V1.' },
   { key: 'tablero-mec', nombre: 'Tablero mecánico', corto: 'TAB-MEC', zone: 'mecanico',
-    x: 202, y: 844, w: 150, h: 80, secuencia: null,
+    x: 202, y: 908, w: 150, h: 80, secuencia: null, dibujo: 'tablero',
     queHace: 'Tablero que alimenta bombas y ventiladores del cuarto mecánico. Sin secuencia propia en V1.' },
 ];
 
