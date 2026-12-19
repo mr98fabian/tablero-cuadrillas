@@ -2,13 +2,13 @@
  * Cierre de turno: compactación DETERMINISTA por plantillas (DISENO §4.4). Funciona offline,
  * no inventa nada y no borra nada: cada línea enlaza a su registro crudo (ref). Función pura.
  */
-import { CABLE_SEQ_KEY, CABLES_NOMBRE, CABLES_POR_EQUIPO } from '../../data/cables-f301';
 import { etiquetaLugar, EQUIPO_POR_KEY, ZONAS } from '../../data/f301';
+import { checklistDe, gruposDe, nombreDe, seqKeyDe, unidadDe } from '../../data/frentes-f301';
 import { SECUENCIA_POR_KEY } from '../../data/secuencias-f301';
 import type { EntryRow } from '../shared/protocol';
-import { cableProgress, cableSubtotales } from './cables';
+import { cableProgress, subtotalesPorGrupo } from './cables';
 import { byTime, type Dataset } from './model';
-import { latestRun, runProgress, runState } from './sequence';
+import { latestRunDe, runProgress, runState } from './sequence';
 import { ideaEstado, problemOpen } from './status';
 
 export interface Linea {
@@ -78,25 +78,27 @@ export function buildSummary(input: { day: string; data: Dataset; byName: string
     .sort((a, b) => (ZONE_ORDER.get(zoneOf(a) ?? '') ?? 99) - (ZONE_ORDER.get(zoneOf(b) ?? '') ?? 99) || byTime<EntryRow>((x) => x.created_at)(a, b))
     .map((e) => linea(e, d, e.auto ? '✅ ' : ''));
 
-  // 2) Pendiente: última corrida de cada equipo que quedó abierta o se abortó.
+  // 2) Pendiente: POR VÍA (equipo + sequence_key), la última corrida que quedó abierta o se abortó.
+  //    Un equipo con secuencia y frente a medias aporta DOS líneas (orden: por equipo y luego por key).
   const pendientes: { texto: string; runId: string; seguir: string }[] = [];
-  const eqKeys = [...new Set(d.runs.map((r) => r.equipment_key))].sort();
-  for (const k of eqKeys) {
-    const run = latestRun(d.runs, k)!;
+  const vias = [...new Set(d.runs.map((r) => `${r.equipment_key}\u0000${r.sequence_key}`))].sort();
+  for (const v of vias) {
+    const [k, sk] = v.split('\u0000') as [string, string];
+    const run = latestRunDe(d.runs, k, sk)!;
     const seq = SECUENCIA_POR_KEY[run.sequence_key];
     const marks = d.marks.filter((m) => m.run_id === run.id);
     if (!seq) {
-      // Checklist de cables (RPP): marca fuera de orden; las completadas ya salen en «1)» por su entrada automática.
-      const cables = CABLE_SEQ_KEY[k] === run.sequence_key ? CABLES_POR_EQUIPO[EQUIPO_POR_KEY[k]?.cables ?? k] : undefined;
-      if (!cables) continue;
-      const p = cableProgress(cables, marks);
+      // Checklist (cables del RPP o frente del equipo): marca fuera de orden; las completadas ya salen en «1)».
+      const items = seqKeyDe(k) === run.sequence_key ? checklistDe(k) : undefined;
+      if (!items) continue;
+      const p = cableProgress(items, marks);
       if (p.completa) continue;
-      const sub = cableSubtotales(cables, p);
-      const cod = cables.find((c) => c.orden === p.siguiente)?.codigo ?? String(p.siguiente);
+      const subs = subtotalesPorGrupo(items, p, gruposDe(k)).map((g) => `${g.corto} ${g.hechos}/${g.total}`).join(', ');
+      const cod = items.find((c) => c.orden === p.siguiente)?.codigo ?? String(p.siguiente);
       pendientes.push({
-        texto: `${etiquetaLugar(null, k)} — ${CABLES_NOMBRE}: entrada ${sub.entrada.hechos}/${sub.entrada.total}, salidas ${sub.salida.hechos}/${sub.salida.total} (a mitad)`,
+        texto: `${etiquetaLugar(null, k)} — ${nombreDe(k)}: ${subs} (a mitad)`,
         runId: run.id,
-        seguir: `Seguir ${EQUIPO_POR_KEY[k]?.corto ?? k} desde el cable ${cod}`,
+        seguir: `Seguir ${EQUIPO_POR_KEY[k]?.corto ?? k} desde el ${unidadDe(k)} ${cod}`,
       });
       continue;
     }

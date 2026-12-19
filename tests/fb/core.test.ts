@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { EQUIPOS, EDIFICIO, ZONAS, RACKS, EQUIPO_POR_KEY } from '../../src/data/f301';
+import { checklistDe, seqKeyDe } from '../../src/data/frentes-f301';
 import { SECUENCIAS, SECUENCIA_POR_KEY } from '../../src/data/secuencias-f301';
 import { buildSummary } from '../../src/bitacora/core/compact';
 import { emptyDataset, type Dataset } from '../../src/bitacora/core/model';
@@ -36,6 +37,11 @@ const ds = (p: Partial<Record<keyof Dataset, unknown[]>>): Dataset => {
   return d;
 };
 const fullMarks = (r: RunRow, count: number) => Array.from({ length: count }, (_, i) => mark(r, i + 1, at(`09:${String(i).padStart(2, '0')}`)));
+/** Frente 2D del equipo completo (corrida `frente-<equipo>`): con dos vías, el verde exige ambas completas. */
+const frenteCompleto = (eq: string) => {
+  const r = run(eq, seqKeyDe(eq)!);
+  return { run: r, marks: fullMarks(r, checklistDe(eq)!.length) };
+};
 
 describe('catálogo ficticio F-301', () => {
   it('4 secuencias con H0, al menos un HOLD, orden 1..N continuo y texto de aborto', () => {
@@ -118,8 +124,9 @@ describe('colores del plano (derivados de los datos)', () => {
     const ups = SECUENCIA_POR_KEY['energ-ups']!;
     const rA = run('swgr-a', sw.key);
     const rB = run('ups-a', ups.key);
+    const fA = frenteCompleto('swgr-a'); // swgr-a tiene frente + secuencia: verde = ambas vías completas
     const prob = entry('problema', 'Breaker de salida con olor raro (ficticio)', 'pdu-2', at('10:00'));
-    let d = ds({ runs: [rA, rB], marks: [...fullMarks(rA, sw.pasos.length), mark(rB, 1, at('09:30'))], entries: [prob] });
+    let d = ds({ runs: [rA, rB, fA.run], marks: [...fullMarks(rA, sw.pasos.length), ...fA.marks, mark(rB, 1, at('09:30'))], entries: [prob] });
     expect(equipmentStatus('swgr-a', d, TODAY).color).toBe('verde');
     expect(equipmentStatus('ups-a', d, TODAY).color).toBe('amarillo');
     expect(equipmentStatus('bat-a', d, TODAY).color).toBe('amarillo'); // sigue a UPS-A
@@ -127,7 +134,7 @@ describe('colores del plano (derivados de los datos)', () => {
     expect(equipmentStatus('cdu-1', d, TODAY).color).toBe('gris');
     expect(zoneStatus('galeria', d, TODAY).color).toBe('rojo'); // peor estado de sus equipos
     expect(zoneStatus('swgr', d, TODAY).color).toBe('verde');
-    d = ds({ ...d, entries: [prob], events: [ev('problema', prob.id, 'problema_resuelto', at('11:00'))], runs: [rA, rB], marks: d.marks });
+    d = ds({ ...d, entries: [prob], events: [ev('problema', prob.id, 'problema_resuelto', at('11:00'))], runs: [rA, rB, fA.run], marks: d.marks });
     expect(problemOpen(prob, d.events)).toBe(false);
     expect(equipmentStatus('pdu-2', d, TODAY).color).toBe('gris'); // vuelve a su color normal
     d = ds({ ...d, events: [...d.events, ev('problema', prob.id, 'problema_reabierto', at('12:00'))] });
@@ -138,7 +145,8 @@ describe('colores del plano (derivados de los datos)', () => {
     const rA = run('swgr-a', sw.key);
     const hecho = entry('hecho', 'Termografía OK (ficticio)', 'swgr-a', at('12:00'));
     const viejo = entry('hecho', 'Ayer', 'cdu-1', at('12:00', '2026-12-16'));
-    const d = ds({ runs: [rA], marks: fullMarks(rA, sw.pasos.length), entries: [hecho, viejo] });
+    const fA = frenteCompleto('swgr-a');
+    const d = ds({ runs: [rA, fA.run], marks: [...fullMarks(rA, sw.pasos.length), ...fA.marks], entries: [hecho, viejo] });
     const s = equipmentStatus('swgr-a', d, TODAY);
     expect(s.color).toBe('verde');
     expect(s.novedad).toBe(true);

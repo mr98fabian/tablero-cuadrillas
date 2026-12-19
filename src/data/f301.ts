@@ -27,8 +27,13 @@ export interface Equipment {
   dibujo: Dibujo;
   /** Key en CABLES_POR_EQUIPO (src/data/cables-f301.ts): el equipo se trabaja como checklist de cables. */
   cables?: string;
+  /** Tipo de frente 2D propio (src/data/frentes-f301.ts → FrenteEquipo.tsx). NO usar junto con `cables`. */
+  frente?: TipoFrente;
   queHace: string;
 }
+
+/** Tipos de equipo con frente 2D propio (checklist de elementos marcables). */
+export type TipoFrente = 'swgr' | 'ups' | 'bat' | 'pdu' | 'cdu';
 
 export type Dibujo = 'swgr' | 'ups' | 'bat' | 'pdu' | 'cdu' | 'rpp' | 'bombas' | 'tablero';
 
@@ -126,52 +131,52 @@ export const ZONAS: Zone[] = [
 export const EQUIPOS: Equipment[] = [
   // Switchgear
   { key: 'swgr-a', nombre: 'Switchgear A', corto: 'SWGR-A', zone: 'swgr',
-    x: 18, y: 36, w: 150, h: 64, secuencia: 'energ-swgr', dibujo: 'swgr',
+    x: 18, y: 36, w: 150, h: 64, secuencia: 'energ-swgr', dibujo: 'swgr', frente: 'swgr',
     queHace: 'Tablero principal de media/baja tensión del lado A (ficticio). Recibe la potencia de utility o del generador y la reparte con sus breakers hacia los UPS.' },
   { key: 'swgr-b', nombre: 'Switchgear B', corto: 'SWGR-B', zone: 'swgr',
-    x: 202, y: 36, w: 150, h: 64, secuencia: 'energ-swgr', dibujo: 'swgr',
+    x: 202, y: 36, w: 150, h: 64, secuencia: 'energ-swgr', dibujo: 'swgr', frente: 'swgr',
     queHace: 'Igual que el A pero del lado B: la otra mitad de la redundancia. Si el A se cae, el B carga la sala.' },
 
   // UPS y Baterías (cada uno con altura ≥ 56)
   { key: 'ups-a', nombre: 'UPS A', corto: 'UPS-A', zone: 'ups',
-    x: 18, y: 140, w: 150, h: 70, secuencia: 'energ-ups', dibujo: 'ups',
+    x: 18, y: 140, w: 150, h: 70, secuencia: 'energ-ups', dibujo: 'ups', frente: 'ups',
     queHace: 'Fuente ininterrumpida: convierte AC→DC→AC limpia y, si se va la luz, jala de las baterías unos minutos mientras entra el generador.' },
   { key: 'bat-a', nombre: 'Banco de Baterías A', corto: 'BAT-A', zone: 'ups',
-    x: 18, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-a', dibujo: 'bat',
+    x: 18, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-a', dibujo: 'bat', frente: 'bat',
     queHace: 'Las baterías que respaldan al UPS-A. Se energizan dentro de la secuencia del UPS-A.' },
   { key: 'ups-b', nombre: 'UPS B', corto: 'UPS-B', zone: 'ups',
-    x: 202, y: 140, w: 150, h: 70, secuencia: 'energ-ups', dibujo: 'ups',
+    x: 202, y: 140, w: 150, h: 70, secuencia: 'energ-ups', dibujo: 'ups', frente: 'ups',
     queHace: 'UPS del lado B. Misma chamba que el A: limpia la potencia y aguanta con baterías mientras entra el generador.' },
   { key: 'bat-b', nombre: 'Banco de Baterías B', corto: 'BAT-B', zone: 'ups',
-    x: 202, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-b', dibujo: 'bat',
+    x: 202, y: 222, w: 150, h: 70, secuencia: null, via: 'ups-b', dibujo: 'bat', frente: 'bat',
     queHace: 'Baterías del UPS-B. Su color sigue a la secuencia de UPS-B.' },
 
   // Galería Eléctrica — PDUs alineados
   { key: 'pdu-1', nombre: 'PDU 1', corto: 'PDU-1', zone: 'galeria',
-    x: 18, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
+    x: 18, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu', frente: 'pdu',
     queHace: 'Unidad de distribución: baja la potencia del UPS a los circuitos que van a las filas de racks.' },
   { key: 'pdu-2', nombre: 'PDU 2', corto: 'PDU-2', zone: 'galeria',
-    x: 102, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
+    x: 102, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu', frente: 'pdu',
     queHace: 'PDU del lado B para las mismas filas (alimentación redundante A/B a cada rack).' },
   { key: 'pdu-3', nombre: 'PDU 3', corto: 'PDU-3', zone: 'galeria',
-    x: 196, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
+    x: 196, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu', frente: 'pdu',
     queHace: 'PDU del lado A para la segunda mitad de la sala.' },
   { key: 'pdu-4', nombre: 'PDU 4', corto: 'PDU-4', zone: 'galeria',
-    x: 280, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu',
+    x: 280, y: 350, w: 72, h: 80, secuencia: 'energ-pdu', dibujo: 'pdu', frente: 'pdu',
     queHace: 'PDU del lado B para la segunda mitad de la sala.' },
 
   // Data Hall — CDUs en las paredes laterales
   { key: 'cdu-1', nombre: 'CDU 1', corto: 'CDU-1', zone: 'datahall',
-    x: 18, y: 484, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
+    x: 18, y: 484, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu', frente: 'cdu',
     queHace: 'Coolant Distribution Unit: mueve el líquido de enfriamiento directo al chip.' },
   { key: 'cdu-2', nombre: 'CDU 2', corto: 'CDU-2', zone: 'datahall',
-    x: 18, y: 624, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
+    x: 18, y: 624, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu', frente: 'cdu',
     queHace: 'Segunda unidad de distribución de refrigerante del muro izquierdo.' },
   { key: 'cdu-3', nombre: 'CDU 3', corto: 'CDU-3', zone: 'datahall',
-    x: 296, y: 484, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
+    x: 296, y: 484, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu', frente: 'cdu',
     queHace: 'Unidad de distribución de refrigerante del muro derecho.' },
   { key: 'cdu-4', nombre: 'CDU 4', corto: 'CDU-4', zone: 'datahall',
-    x: 296, y: 624, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu',
+    x: 296, y: 624, w: 56, h: 100, secuencia: 'energ-cdu', dibujo: 'cdu', frente: 'cdu',
     queHace: 'Segunda unidad de distribución de refrigerante del muro derecho.' },
 
   // Data Hall — RPP bajo las filas de racks (frente interactivo de cables, nivel 2)
