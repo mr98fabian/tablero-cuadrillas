@@ -77,6 +77,12 @@
   user-select: none;
   overflow: hidden;
   background: var(--mapa-bg, #0D2B52);
+  /* Cámara libre como la del organigrama: el lienzo se agarra y se arrastra. */
+  cursor: grab;
+}
+
+.fb-mapa-wrap.fb-panning {
+  cursor: grabbing;
 }
 
 .fb-mapa-wrap svg {
@@ -350,10 +356,33 @@
 /* ══════════════════════════════════════════════════════════════════════════════
    CONTROLES
    ══════════════════════════════════════════════════════════════════════════════ */
-.fb-mapa-ver-todo {
+/* Barra de cámara (equivalente a .zoom-ctl del organigrama): siempre visible, abajo a la
+   derecha, al alcance del pulgar; cada botón ≥ 44 px. */
+.fb-mapa-ctl {
   position: absolute;
   right: 10px;
   bottom: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  z-index: 5;
+}
+
+.fb-mapa-zoom {
+  width: 44px;
+  min-height: 44px;
+  border-radius: 22px;
+  background: var(--surface2, #261820);
+  border: 1px solid var(--line, #4a2f3a);
+  color: var(--text, #f7f2f3);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fb-mapa-ver-todo {
   min-height: 44px;
   padding: 0 14px;
   border-radius: 22px;

@@ -1,9 +1,14 @@
 /**
- * Mapa cenital interactivo del F-301: SVG con arquitectura blueprint, equipos 2.5D,
- * pan/zoom fluido (pinch + rueda), zoom animado al tocar zona, indicadores de norte/escala.
+ * Mapa cenital interactivo del F-301: SVG con arquitectura blueprint, equipos dibujados en planta.
+ * Cámara LIBRE como la del organigrama (core/camera): paneo en cualquier dirección con un dedo,
+ * pinza/rueda/botones +/− para acercar y alejar (también por debajo del encuadre inicial),
+ * «Ver todo» = fit completo animado, zoom animado al tocar zona, indicadores de norte/escala.
+ * Conflicto toque-vs-arrastre: toque sin mover (≤ 8 px) abre el equipo o vuela a la zona;
+ * en cuanto el dedo se mueve más de 8 px, el gesto es de la cámara y ya no abre nada.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CONTORNO, EDIFICIO, EQUIPOS, PAREDES, PUERTAS, RACKS, ROTULOS, ZONAS } from '../../data/f301';
+import { baseScale, CAM_MAX_K, CAM_MIN_K, clampView, fitView, initialView, zoomAt, zoomToRect, type CamView } from '../core/camera';
 import { equipmentStatus, zoneStatus, type Color } from '../core/status';
 import { useFb } from '../store';
 import { EquipoDibujo } from './EquipoDibujo';
@@ -12,7 +17,6 @@ import '../mapa.css';
 export const FILL: Record<Color, string> = { gris: '#5b5f66', amarillo: '#f5a524', verde: '#2fbf71', rojo: '#ff4d4d' };
 export const COLOR_TXT: Record<Color, string> = { gris: 'Sin empezar', amarillo: 'En proceso', verde: 'Listo', rojo: 'Problema abierto' };
 const AZUL = '#3b82f6';
-const PAD = 12;
 const EXTRUSION = 4;
 /** Ancho aproximado de un texto en unidades del plano (fuente de la app ≈ 0.6 em por carácter). */
 const textW = (t: string, size: number) => t.length * size * 0.62;
@@ -20,18 +24,16 @@ const textW = (t: string, size: number) => t.length * size * 0.62;
 const BUSWAY = { x1: 92, x2: 278, ys: [469, 473] };
 const RACK_CELDAS = 6;
 
-interface View { tx: number; ty: number; k: number }
-
 export function Plano() {
   const data = useFb((s) => s.data);
   const today = useFb((s) => s.today);
   const open = useFb((s) => s.open);
   const wrap = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 390, h: 600 });
-  const [v, setV] = useState<View>({ tx: PAD, ty: PAD, k: 1 });
+  const [v, setV] = useState<CamView>(initialView);
   const [animating, setAnimating] = useState(false);
-  const baseScale = (size.w - PAD * 2) / EDIFICIO.viewBox.w;
-  const s = baseScale * v.k;
+  const [panning, setPanning] = useState(false);
+  const s = baseScale(size, EDIFICIO.viewBox) * v.k;
 
   useLayoutEffect(() => {
     const el = wrap.current!;
@@ -41,19 +43,11 @@ export function Plano() {
     return () => ro.disconnect();
   }, []);
 
-  const clamp = (n: View): View => {
-    const k = Math.min(4, Math.max(1, n.k));
-    const sc = baseScale * k;
-    const cw = EDIFICIO.viewBox.w * sc;
-    const ch = EDIFICIO.viewBox.h * sc;
-    const minX = Math.min(PAD, size.w - cw - PAD);
-    const minY = Math.min(PAD, size.h - ch - PAD);
-    return { k, tx: Math.min(PAD, Math.max(minX, n.tx)), ty: Math.min(PAD, Math.max(minY, n.ty)) };
-  };
+  const clamp = (n: CamView): CamView => clampView(n, size, EDIFICIO.viewBox);
 
   useEffect(() => setV((x) => clamp(x)), [size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const animateTo = (target: View) => {
+  const animateTo = (target: CamView) => {
     setAnimating(true);
     const start = { ...v };
     const startTime = performance.now();
@@ -72,21 +66,17 @@ export function Plano() {
     requestAnimationFrame(animate);
   };
 
-  const zoomToZone = (z: { x: number; y: number; w: number; h: number }) => {
-    const targetK = Math.min(3, (size.w - PAD * 4) / z.w, (size.h - PAD * 4) / z.h);
-    const sc = baseScale * targetK;
-    const cx = z.x + z.w / 2;
-    const cy = z.y + z.h / 2;
-    const tx = size.w / 2 - cx * sc;
-    const ty = size.h / 2 - cy * sc;
-    animateTo(clamp({ k: targetK, tx, ty }));
-  };
+  const zoomToZone = (z: { x: number; y: number; w: number; h: number }) => animateTo(zoomToRect(size, EDIFICIO.viewBox, z));
 
-  const resetView = () => animateTo(clamp({ tx: PAD, ty: PAD, k: 1 }));
+  /** «Ver todo» como el fit del organigrama: el edificio completo en pantalla, animado. */
+  const resetView = () => animateTo(fitView(size, EDIFICIO.viewBox));
+
+  /** Botones +/−: zoom animado alrededor del centro de la pantalla. */
+  const zoomStep = (factor: number) => animateTo(zoomAt(v, size, EDIFICIO.viewBox, size.w / 2, size.h / 2, factor));
 
   // ── gestos ──
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{ start: View; p0: { x: number; y: number }; d0: number; mid0: { x: number; y: number }; moved: number; target: Element | null; t0: number } | null>(null);
+  const gesture = useRef<{ start: CamView; p0: { x: number; y: number }; d0: number; mid0: { x: number; y: number }; moved: number; target: Element | null; t0: number } | null>(null);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = wrap.current!.getBoundingClientRect();
@@ -121,10 +111,13 @@ export function Plano() {
       const dx = p.x - g.p0.x;
       const dy = p.y - g.p0.y;
       g.moved = Math.max(g.moved, Math.hypot(dx, dy));
-      if (g.moved > 8) setV(clamp({ ...g.start, tx: g.start.tx + dx, ty: g.start.ty + dy }));
+      if (g.moved > 8) {
+        setPanning(true);
+        setV(clamp({ ...g.start, tx: g.start.tx + dx, ty: g.start.ty + dy }));
+      }
     } else if (ptrs.current.size === 2 && g.d0 > 0) {
       const { d, mid } = pair();
-      const k = Math.min(4, Math.max(1, (g.start.k * d) / g.d0));
+      const k = Math.min(CAM_MAX_K, Math.max(CAM_MIN_K, (g.start.k * d) / g.d0));
       const ratio = k / g.start.k;
       setV(clamp({ k, tx: mid.x - (g.mid0.x - g.start.tx) * ratio, ty: mid.y - (g.mid0.y - g.start.ty) * ratio }));
     }
@@ -134,6 +127,7 @@ export function Plano() {
     const g = gesture.current;
     ptrs.current.delete(e.pointerId);
     if (ptrs.current.size === 0) {
+      setPanning(false);
       lastTap.current = g && g.moved <= 8 && g.target && performance.now() - g.t0 < 800 ? { el: g.target, at: performance.now() } : null;
       gesture.current = null;
     } else if (ptrs.current.size === 1 && g) {
@@ -163,9 +157,7 @@ export function Plano() {
   function onWheel(e: React.WheelEvent) {
     if (animating) return;
     const p = local(e);
-    const k = Math.min(4, Math.max(1, v.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-    const ratio = k / v.k;
-    setV(clamp({ k, tx: p.x - (p.x - v.tx) * ratio, ty: p.y - (p.y - v.ty) * ratio }));
+    setV(zoomAt(v, size, EDIFICIO.viewBox, p.x, p.y, e.deltaY < 0 ? 1.15 : 1 / 1.15));
   }
 
   const eqSt = useMemo(() => Object.fromEntries(EQUIPOS.map((e) => [e.key, equipmentStatus(e.key, data, today)])), [data, today]);
@@ -184,7 +176,7 @@ export function Plano() {
   }, []);
 
   return (
-    <div className="fb-mapa-wrap" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onClick={onClick} onWheel={onWheel}>
+    <div className={`fb-mapa-wrap${panning ? ' fb-panning' : ''}`} ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onClick={onClick} onWheel={onWheel}>
       <svg width={size.w} height={size.h} role="img" aria-label={`Plano del edificio ficticio ${EDIFICIO.nombre}`}>
         <defs>
           <filter id="eqShadow" x="-50%" y="-50%" width="200%" height="200%">
@@ -348,7 +340,13 @@ export function Plano() {
           })}
         </g>
       </svg>
-      {v.k > 1.01 && <button className="fb-mapa-ver-todo" onClick={resetView}>Ver todo</button>}
+      {/* Controles de cámara como los del organigrama (zoomIn/zoomOut/fit): siempre visibles,
+          al alcance del pulgar. El pointerdown no burbujea al lienzo: tocar un botón no panea. */}
+      <div className="fb-mapa-ctl" onPointerDown={(e) => e.stopPropagation()}>
+        <button className="fb-mapa-zoom" onClick={() => zoomStep(1 / 1.4)} aria-label="Alejar el plano">−</button>
+        <button className="fb-mapa-zoom" onClick={() => zoomStep(1.4)} aria-label="Acercar el plano">+</button>
+        <button className="fb-mapa-ver-todo" onClick={resetView}>Ver todo</button>
+      </div>
     </div>
   );
 }
